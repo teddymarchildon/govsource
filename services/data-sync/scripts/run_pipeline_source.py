@@ -6,9 +6,11 @@ import logging
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
+import requests
 from dotenv import load_dotenv
 
 from sync_common import create_supabase_client, get_json, require_env, UpstreamAPIError, error_status
@@ -100,21 +102,37 @@ def federal_register(db, checkpoint, recovery=False, document_numbers=None):
     return checkpoint
 
 
+def ledger_send(original_send, reserve, *, retries=2, backoff_seconds=30.0, sleep=time.sleep):
+    """Wrap Session.send so each attempt is reserved and timeouts are retried."""
+    def send(request, **kwargs):
+        for attempt in range(retries+1):
+            reserve()
+            try:
+                return original_send(request,**kwargs)
+            except requests.Timeout as exc:
+                if attempt == retries:
+                    raise
+                logging.warning('CourtListener request timed out (%s); retry %d/%d',exc,attempt+1,retries)
+                sleep(backoff_seconds*(attempt+1))
+    return send
+
+
 def courtlistener(db, checkpoint, reference=False):
     from sync_court_opinions import CourtListenerClient, sync_opinions_to_supabase
     client = CourtListenerClient(require_env('COURT_LISTENER_API_KEY'),
         minimum_request_interval=float(os.getenv('COURT_LISTENER_MINIMUM_REQUEST_INTERVAL','72')),
-        max_api_requests=int(os.getenv('COURT_LISTENER_MAX_API_REQUESTS','120')))
-    # Reserve each actual HTTP attempt, including requests retried by urllib3, through
-    # a shared daily ledger. Disable adapter retries to prevent invisible extra calls.
+        max_api_requests=int(os.getenv('COURT_LISTENER_MAX_API_REQUESTS','120')),
+        read_timeout=float(os.getenv('COURT_LISTENER_READ_TIMEOUT','180')))
+    # Reserve each actual HTTP attempt through a shared daily ledger. Adapter retries are
+    # disabled so urllib3 cannot make invisible extra calls; timeouts are retried here
+    # instead, and every retry reserves its own slot.
     from requests.adapters import HTTPAdapter
     client.session.mount('https://',HTTPAdapter(max_retries=0))
-    original_send=client.session.send
-    def send(request, **kwargs):
+    def reserve():
         if not db.rpc('reserve_brief_upstream_request',{'p_source':'courtlistener','p_limit':int(os.getenv('COURT_LISTENER_DAILY_REQUEST_LIMIT','125'))}).execute().data:
             raise UpstreamAPIError('Shared CourtListener daily request allowance exhausted')
-        return original_send(request,**kwargs)
-    client.session.send=send
+    client.session.send=ledger_send(client.session.send,reserve,
+        retries=int(os.getenv('COURT_LISTENER_TIMEOUT_RETRIES','2')))
     if reference:
         from sync_courts import fetch_all_courts, map_court_to_row
         rows=fetch_all_courts(client.session,per_page=100,page_limit=40,rate_limiter=client.rate_limiter)

@@ -22,9 +22,11 @@ def test_federal_document_base_row_does_not_clear_storage_paths():
 
 def test_courtlistener_per_page_is_sent_to_api(monkeypatch):
     captured = {}
+    captured_timeout = []
 
     def fake_iter(session, url, key, **kwargs):
         captured.update(kwargs["params"])
+        captured_timeout.append(kwargs["timeout"])
         return iter([])
 
     monkeypatch.setattr(sync_court_opinions, "iter_next_paginated_items", fake_iter)
@@ -43,6 +45,7 @@ def test_courtlistener_per_page_is_sent_to_api(monkeypatch):
     assert captured["page_size"] == 75
     assert captured["date_modified__gte"] == "2026-08-01T00:00:00+00:00"
     assert captured["order_by"] == "date_modified,id"
+    assert captured_timeout == [(10.0, sync_court_opinions.DEFAULT_READ_TIMEOUT_SECONDS)]
 
 
 def test_courtlistener_request_budget_stops_before_exceeding_daily_limit():

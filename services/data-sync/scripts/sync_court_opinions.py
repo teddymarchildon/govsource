@@ -9,7 +9,7 @@ import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urljoin
 
 from dotenv import load_dotenv
@@ -38,6 +38,10 @@ DEFAULT_MINIMUM_REQUEST_INTERVAL = 72.0
 DEFAULT_MAX_API_REQUESTS = 120
 DEFAULT_INITIAL_LOOKBACK_DAYS = 14
 DEFAULT_OVERLAP_MINUTES = 30
+# CourtListener's filtered list queries (e.g. SCOTUS clusters ordered by
+# date_modified) can take well over a minute server-side. A read timeout costs a
+# whole request from the hourly/daily allowance, so wait longer rather than fail.
+DEFAULT_READ_TIMEOUT_SECONDS = 180.0
 CLUSTER_FIELDS = ",".join(
     (
         "id",
@@ -88,13 +92,17 @@ class CourtListenerQuotaLimiter(RateLimiter):
 
 
 class CourtListenerClient:
+    timeout: Tuple[float, float] = (10.0, DEFAULT_READ_TIMEOUT_SECONDS)
+
     def __init__(
         self,
         api_key: str,
         *,
         minimum_request_interval: float = DEFAULT_MINIMUM_REQUEST_INTERVAL,
         max_api_requests: int = DEFAULT_MAX_API_REQUESTS,
+        read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
+        self.timeout = (10.0, max(1.0, read_timeout))
         self.session = build_http_session(
             headers={"Accept": "application/json", "Authorization": f"Token {api_key}"}
         )
@@ -127,6 +135,7 @@ class CourtListenerClient:
                 },
                 max_pages=max_pages,
                 rate_limiter=self.rate_limiter,
+                timeout=self.timeout,
             )
         )
 
@@ -152,11 +161,14 @@ class CourtListenerClient:
                 },
                 max_pages=max_pages,
                 rate_limiter=self.rate_limiter,
+                timeout=self.timeout,
             )
         )
 
     def detail_from_url(self, url: str) -> Dict[str, Any]:
-        return get_json(self.session, url, rate_limiter=self.rate_limiter)
+        return get_json(
+            self.session, url, rate_limiter=self.rate_limiter, timeout=self.timeout
+        )
 
     def cluster_detail(self, cluster_id: Any) -> Dict[str, Any]:
         return self.detail_from_url(f"{BASE_URL}/clusters/{cluster_id}/")
@@ -552,6 +564,16 @@ def main() -> int:
         help="Seconds between CourtListener API calls (default: 72)",
     )
     parser.add_argument(
+        "--read-timeout",
+        type=float,
+        default=float(
+            os.getenv(
+                "COURT_LISTENER_READ_TIMEOUT", str(DEFAULT_READ_TIMEOUT_SECONDS)
+            )
+        ),
+        help="Seconds to wait for a CourtListener API response (default: 180)",
+    )
+    parser.add_argument(
         "--max-api-requests",
         type=int,
         default=None,
@@ -580,6 +602,7 @@ def main() -> int:
                 require_env("COURT_LISTENER_API_KEY"),
                 minimum_request_interval=minimum_request_interval,
                 max_api_requests=max_api_requests,
+                read_timeout=args.read_timeout,
             ),
             court_remote_id=args.court_id,
             per_page=args.per_page,
