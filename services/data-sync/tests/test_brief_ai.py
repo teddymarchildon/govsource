@@ -227,3 +227,39 @@ def test_retry_after_http_date():
     response = SimpleNamespace(headers={'retry-after': format_datetime(datetime.now(timezone.utc)+timedelta(hours=1))}, json=lambda: {})
     delay = brief_ai.rejection_diagnostics(response, 'selection', 'model')['retry_after_seconds']
     assert 3590 < delay <= 3600
+
+
+def test_read_timeout_scales_with_output_allowance(setup,monkeypatch):
+    db,ai=setup
+    bodies=[{'status':'incomplete','incomplete_details':{'reason':'max_output_tokens'}},success()]
+    timeouts=[]
+    def post(*args,**kwargs):
+        timeouts.append(kwargs['timeout'])
+        body=bodies.pop(0)
+        return SimpleNamespace(raise_for_status=lambda:None,json=lambda:body)
+    monkeypatch.setattr(brief_ai.requests,'post',post)
+    assert ai.call('extract','instructions',{},brief_ai.obj(ok=brief_ai.BOOL))=={'ok':True}
+    assert timeouts==[(15,180),(15,360)]
+
+
+def test_read_timeout_stays_within_run_deadline(setup,monkeypatch):
+    db,ai=setup
+    monkeypatch.setattr(brief_ai.time,'monotonic',lambda:0)
+    ai.deadline=100
+    timeouts=[]
+    def post(*args,**kwargs):
+        timeouts.append(kwargs['timeout'])
+        return SimpleNamespace(raise_for_status=lambda:None,json=success)
+    monkeypatch.setattr(brief_ai.requests,'post',post)
+    ai.call('extract','instructions',{},brief_ai.obj(ok=brief_ai.BOOL))
+    assert timeouts==[(15,85)]
+
+
+def test_only_extraction_uses_low_reasoning_effort(setup,monkeypatch):
+    db,ai=setup
+    calls=responses(monkeypatch,[success(),success()])
+    schema=brief_ai.obj(ok=brief_ai.BOOL)
+    ai.call('extract','instructions',{},schema)
+    ai.call('draft','instructions',{},schema)
+    assert calls[0]['reasoning']=={'effort':'low'}
+    assert 'reasoning' not in calls[1]

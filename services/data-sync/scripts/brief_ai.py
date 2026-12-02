@@ -15,6 +15,12 @@ from email.utils import parsedate_to_datetime
 
 log = logging.getLogger(__name__)
 
+# Read timeout for an 8k-token output allowance; larger allowances scale linearly.
+READ_SECONDS_PER_8K_OUTPUT = 180
+# Extraction mostly copies verbatim quotes, so default reasoning effort spends
+# thousands of tokens (and minutes) without improving the result.
+LOW_REASONING_STAGES = frozenset({'extract'})
+
 PROMPT_VERSION = 'continuous-v8-plain-language'
 # Versions whose selection and extraction prompts match the current ones. Their paid
 # selection/extraction checkpoints are kept; only drafting state is discarded.
@@ -154,11 +160,14 @@ class AI:
         for output_bound in (8000, 16000):
             if self.deadline is not None and time.monotonic() > self.deadline:
                 raise TimeoutError('Run time budget reached before model call')
+            # Generation time grows with the output allowance: a 16k-token
+            # response cannot reliably finish inside the 8k request's window.
+            read_limit = READ_SECONDS_PER_8K_OUTPUT * output_bound // 8000
             for attempt in range(2):
-                remaining = self.deadline-time.monotonic() if self.deadline is not None else 180
+                remaining = self.deadline-time.monotonic() if self.deadline is not None else read_limit+15
                 if remaining < 20:
                     raise TimeoutError('Insufficient run time remaining for model call')
-                self.request_timeout = min(180, remaining-15)
+                self.request_timeout = min(read_limit, remaining-15)
                 try:
                     result, diagnostics = self._call(stage, instructions, payload, schema, verify, output_bound)
                     break
@@ -202,9 +211,12 @@ class AI:
                 log.error('Could not release unsent request reservation %s; reservation retained', reservation)
             finally:
                 self.provider_pause.check()
+        request = {'model':model,'store':False,'instructions':instructions,'input':content,'max_output_tokens':output_bound,
+                   'text':{'format':{'type':'json_schema','name':f'brief_{stage}','strict':True,'schema':schema}}}
+        if stage in LOW_REASONING_STAGES:
+            request['reasoning'] = {'effort': 'low'}
         response = requests.post('https://api.openai.com/v1/responses', headers={'Authorization':f'Bearer {self.key}'},
-            json={'model':model,'store':False,'instructions':instructions,'input':content,'max_output_tokens':output_bound,
-                  'text':{'format':{'type':'json_schema','name':f'brief_{stage}','strict':True,'schema':schema}}},timeout=(15,self.request_timeout))
+            json=request,timeout=(15,self.request_timeout))
         if getattr(response, 'status_code', None) == 429:
             # Signal peers before parsing or accounting: even a database failure
             # must not let the rest of the queue continue spending.
