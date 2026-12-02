@@ -89,3 +89,60 @@ def test_congress_partial_record_is_retried_without_blocking_window(monkeypatch)
     monkeypatch.setattr(sync_bills_supabase,'sync_bill',lambda *a:{'_missing_fields':['cosponsors']})
     result=runner.congress(DB(),{})
     assert 'cosponsors' in result['retry_bills']['partial']['error']
+
+
+def test_courtlistener_timeouts_are_retried_and_each_attempt_is_reserved():
+    import requests
+    import run_pipeline_source
+
+    reservations, sleeps = [], []
+    attempts = iter([requests.ReadTimeout("slow"), requests.ReadTimeout("slow"), "ok"])
+
+    def original_send(request, **kwargs):
+        result = next(attempts)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    send = run_pipeline_source.ledger_send(
+        original_send, lambda: reservations.append(1), retries=2, sleep=sleeps.append
+    )
+    assert send("request") == "ok"
+    assert len(reservations) == 3
+    assert sleeps == [30.0, 60.0]
+
+
+def test_courtlistener_timeout_retries_are_bounded():
+    import pytest
+    import requests
+    import run_pipeline_source
+
+    reservations = []
+
+    def original_send(request, **kwargs):
+        raise requests.ReadTimeout("slow")
+
+    send = run_pipeline_source.ledger_send(
+        original_send, lambda: reservations.append(1), retries=1, sleep=lambda _: None
+    )
+    with pytest.raises(requests.ReadTimeout):
+        send("request")
+    assert len(reservations) == 2
+
+
+def test_courtlistener_non_timeout_errors_are_not_retried():
+    import pytest
+    import requests
+    import run_pipeline_source
+
+    reservations = []
+
+    def original_send(request, **kwargs):
+        raise requests.ConnectionError("refused")
+
+    send = run_pipeline_source.ledger_send(
+        original_send, lambda: reservations.append(1), retries=2, sleep=lambda _: None
+    )
+    with pytest.raises(requests.ConnectionError):
+        send("request")
+    assert len(reservations) == 1

@@ -230,6 +230,7 @@ def iter_next_paginated_items(
     params: Optional[Mapping[str, Any]] = None,
     max_pages: Optional[int] = None,
     rate_limiter: Optional[RateLimiter] = None,
+    timeout: Tuple[float, float] = DEFAULT_TIMEOUT,
 ) -> Iterator[Dict[str, Any]]:
     """Yield items for APIs that expose a top-level ``next`` URL."""
     next_url: Optional[str] = url
@@ -241,6 +242,7 @@ def iter_next_paginated_items(
             next_url,
             params=next_params,
             rate_limiter=rate_limiter,
+            timeout=timeout,
         )
         items = payload.get(item_key, [])
         if not isinstance(items, list):
