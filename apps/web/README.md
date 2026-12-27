@@ -16,7 +16,8 @@ Then open `http://localhost:3000`.
 Create a `.env.local` file with the required variables for:
 - Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`)
 - App domain (`NEXT_PUBLIC_DOMAIN_BASE`)
-- OpenAI (`OPENAI_API_KEY`)
+- OpenAI (`OPENAI_API_KEY`; optional `OPENAI_CHAT_MODEL` overrides the document
+  assistant's default, `gpt-6-luna`, and must be a reasoning model)
 - Stripe (checkout + webhook secrets used by API routes)
 
 The shared navigation also requires `SUPABASE_SERVICE_ROLE_KEY` for server-side
