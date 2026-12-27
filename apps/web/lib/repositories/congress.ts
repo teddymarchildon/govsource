@@ -22,26 +22,21 @@ function normalizeBillRelationship(row: BillRelationshipRow): Bill | null {
   };
 }
 
-export const getCurrentCongressMembers = cache(async (): Promise<Congressman[]> => {
-  const supabase = await createClient();
-  const { data: termRows, error: termError } = await supabase
-    .from('congressman_term')
-    .select('congressman_id')
-    .is('end_year', null);
+const PAGE_SIZE = 1000;
 
-  if (termError) throw termError;
-  const ids = [...new Set((termRows ?? []).map((row) => row.congressman_id))];
-  if (!ids.length) return [];
-
-  const { data, error } = await supabase
-    .from('congressman')
-    .select('*')
-    .in('id', ids)
-    .order('last_name');
-
-  if (error) throw error;
-  return (data ?? []) as Congressman[];
-});
+/** Supabase returns at most 1,000 rows per request, so read every page. */
+async function readAllPages<T>(
+  readPage: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  while (true) {
+    const { data, error } = await readPage(rows.length, rows.length + PAGE_SIZE - 1);
+    if (error) throw error;
+    if (!data?.length) return rows;
+    rows.push(...(data as T[]));
+    if (data.length < PAGE_SIZE) return rows;
+  }
+}
 
 export type CongressMembersDirectory = {
   members: Congressman[];
@@ -50,17 +45,20 @@ export type CongressMembersDirectory = {
 
 export const getCongressMembersDirectory = cache(async (): Promise<CongressMembersDirectory> => {
   const supabase = await createClient();
-  const [membersResult, termsResult] = await Promise.all([
-    supabase.from('congressman').select('*').order('last_name'),
-    supabase.from('congressman_term').select('congressman_id').is('end_year', null),
+  const [members, openTerms] = await Promise.all([
+    readAllPages<Congressman>((from, to) =>
+      supabase.from('congressman').select('*').order('last_name').order('id').range(from, to)),
+    readAllPages<{ congressman_id: string }>((from, to) =>
+      supabase.from('congressman_term').select('congressman_id').is('end_year', null).order('id').range(from, to)),
   ]);
 
-  const firstError = [membersResult.error, termsResult.error].find(Boolean);
-  if (firstError) throw firstError;
-
+  // The roster status decides; open terms only cover members it has not reached yet.
+  const openTermIds = new Set(openTerms.map((term) => String(term.congressman_id)));
   return {
-    members: (membersResult.data ?? []) as Congressman[],
-    currentMemberIds: [...new Set((termsResult.data ?? []).map((row) => String(row.congressman_id)))],
+    members,
+    currentMemberIds: members
+      .filter((member) => member.in_office ?? openTermIds.has(String(member.id)))
+      .map((member) => String(member.id)),
   };
 });
 

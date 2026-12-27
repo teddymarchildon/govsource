@@ -75,7 +75,7 @@ jobs:
           fi
 
       - name: Sync Congress members
-        run: python scripts/sync_members_supabase.py --limit -1 --max-batches 10
+        run: python scripts/sync_members_supabase.py --limit -1 --max-batches 20
 
       - name: Sync Federal Register agencies
         run: python scripts/sync_agencies.py

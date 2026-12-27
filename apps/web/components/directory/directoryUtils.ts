@@ -31,14 +31,33 @@ export function getPartyBadgeClass(party?: string) {
   return 'border-border bg-muted text-muted-foreground';
 }
 
-export function getMemberRole(member: Pick<Congressman, 'chamber' | 'state' | 'district'>) {
+/** Unknown status (null) is not treated as former. */
+export function isFormerMember(member: Pick<Congressman, 'in_office'>) {
+  return member.in_office === false;
+}
+
+const SERVICE_END_LABELS = { died: 'Died in office', resigned: 'Resigned', term_ended: 'Term ended' };
+
+export function getServiceEndLabel(
+  member: Pick<Congressman, 'in_office' | 'service_ended_on' | 'service_end_reason'>,
+) {
+  if (!isFormerMember(member) || !member.service_ended_on) return null;
+  const date = new Date(`${member.service_ended_on}T00:00:00Z`).toLocaleDateString('en-US', {
+    month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+  });
+  const reason = member.service_end_reason ? SERVICE_END_LABELS[member.service_end_reason] : 'Left office';
+  return `${reason} ${date}`;
+}
+
+export function getMemberRole(member: Pick<Congressman, 'chamber' | 'state' | 'district' | 'in_office'>) {
+  const former = isFormerMember(member) ? 'Former ' : '';
   const chamber = member.chamber?.toLowerCase();
   if (chamber === 'house') {
     const district = member.district ? `${member.state}-${member.district}` : member.state;
-    return `U.S. Representative${district ? ` · ${district}` : ''}`;
+    return `${former}U.S. Representative${district ? ` · ${district}` : ''}`;
   }
-  if (chamber === 'senate') return `U.S. Senator${member.state ? ` · ${member.state}` : ''}`;
-  return member.chamber || 'Member of Congress';
+  if (chamber === 'senate') return `${former}U.S. Senator${member.state ? ` · ${member.state}` : ''}`;
+  return member.chamber || `${former}Member of Congress`;
 }
 
 const OPINION_TYPE_LABELS: Record<string, string> = {

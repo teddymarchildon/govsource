@@ -1,0 +1,442 @@
+[
+ {
+  "kind": "details",
+  "id": 1,
+  "bioguide_id": "G000551",
+  "name": "Ra\u00fal M. Grijalva",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "Arizona",
+   "district": "7"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2025-03-13",
+   "service_end_reason": "died",
+   "chamber": "house",
+   "state": "Arizona",
+   "district": "7"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 46,
+  "bioguide_id": "M001190",
+  "name": "Markwayne Mullin",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "senate",
+   "state": "Oklahoma",
+   "district": ""
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-03-23",
+   "service_end_reason": "resigned",
+   "chamber": "senate",
+   "state": "Oklahoma",
+   "district": ""
+  }
+ },
+ {
+  "kind": "details",
+  "id": 64,
+  "bioguide_id": "H001104",
+  "name": "Jon Husted",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "senate",
+   "state": "Ohio",
+   "district": ""
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-12-15",
+   "service_end_reason": "term_ended",
+   "chamber": "senate",
+   "state": "Ohio",
+   "district": ""
+  }
+ },
+ {
+  "kind": "details",
+  "id": 80,
+  "bioguide_id": "G000359",
+  "name": "Lindsey Graham",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "senate",
+   "state": "South Carolina",
+   "district": ""
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-07-11",
+   "service_end_reason": "died",
+   "chamber": "senate",
+   "state": "South Carolina",
+   "district": ""
+  }
+ },
+ {
+  "kind": "details",
+  "id": 179,
+  "bioguide_id": "C001078",
+  "name": "Gerald E. Connolly",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "Virginia",
+   "district": "11"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2025-05-21",
+   "service_end_reason": "died",
+   "chamber": "house",
+   "state": "Virginia",
+   "district": "11"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 202,
+  "bioguide_id": "S001157",
+  "name": "David Scott",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "Georgia",
+   "district": "13"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-04-22",
+   "service_end_reason": "died",
+   "chamber": "house",
+   "state": "Georgia",
+   "district": "13"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 237,
+  "bioguide_id": "G000585",
+  "name": "Jimmy Gomez",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "California",
+   "district": "34"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-12-03",
+   "service_end_reason": "resigned",
+   "chamber": "house",
+   "state": "California",
+   "district": "34"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 248,
+  "bioguide_id": "G000590",
+  "name": "Mark E. Green",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "Tennessee",
+   "district": "7"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2025-07-20",
+   "service_end_reason": "resigned",
+   "chamber": "house",
+   "state": "Tennessee",
+   "district": "7"
+  }
+ },
+ {
+  "kind": "departed",
+  "id": 269,
+  "bioguide_id": "B000825",
+  "name": "Lauren Boebert",
+  "before": {
+   "in_office": true,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "Colorado",
+   "district": "4"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-12-21",
+   "service_end_reason": "resigned",
+   "chamber": "house",
+   "state": "Colorado",
+   "district": "4"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 304,
+  "bioguide_id": "G000596",
+  "name": "Marjorie Taylor Greene",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "Georgia",
+   "district": "14"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-01-05",
+   "service_end_reason": "resigned",
+   "chamber": "house",
+   "state": "Georgia",
+   "district": "14"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 313,
+  "bioguide_id": "S001193",
+  "name": "Eric Swalwell",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "California",
+   "district": "14"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-04-14",
+   "service_end_reason": "resigned",
+   "chamber": "house",
+   "state": "California",
+   "district": "14"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 356,
+  "bioguide_id": "L000578",
+  "name": "Doug LaMalfa",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "California",
+   "district": "1"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-01-06",
+   "service_end_reason": "died",
+   "chamber": "house",
+   "state": "California",
+   "district": "1"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 448,
+  "bioguide_id": "C001127",
+  "name": "Sheila Cherfilus-McCormick",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "Florida",
+   "district": "20"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-04-21",
+   "service_end_reason": "resigned",
+   "chamber": "house",
+   "state": "Florida",
+   "district": "20"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 527,
+  "bioguide_id": "W000823",
+  "name": "Michael Waltz",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "Florida",
+   "district": "6"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2025-01-20",
+   "service_end_reason": "resigned",
+   "chamber": "house",
+   "state": "Florida",
+   "district": "6"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 539,
+  "bioguide_id": "S001207",
+  "name": "Mikie Sherrill",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "New Jersey",
+   "district": "11"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2025-11-20",
+   "service_end_reason": "resigned",
+   "chamber": "house",
+   "state": "New Jersey",
+   "district": "11"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 563,
+  "bioguide_id": "G000594",
+  "name": "Tony Gonzales",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "Texas",
+   "district": "23"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-04-14",
+   "service_end_reason": "resigned",
+   "chamber": "house",
+   "state": "Texas",
+   "district": "23"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 582,
+  "bioguide_id": "V000137",
+  "name": "J. D. Vance",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "senate",
+   "state": "Ohio",
+   "district": ""
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2025-01-09",
+   "service_end_reason": "resigned",
+   "chamber": "senate",
+   "state": "Ohio",
+   "district": ""
+  }
+ },
+ {
+  "kind": "details",
+  "id": 586,
+  "bioguide_id": "R000595",
+  "name": "Marco Rubio",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "senate",
+   "state": "Florida",
+   "district": ""
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2025-01-20",
+   "service_end_reason": "resigned",
+   "chamber": "senate",
+   "state": "Florida",
+   "district": ""
+  }
+ },
+ {
+  "kind": "details",
+  "id": 723,
+  "bioguide_id": "T000489",
+  "name": "Sylvester Turner",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "house",
+   "state": "Texas",
+   "district": "18"
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2025-03-05",
+   "service_end_reason": "died",
+   "chamber": "house",
+   "state": "Texas",
+   "district": "18"
+  }
+ },
+ {
+  "kind": "details",
+  "id": 1863,
+  "bioguide_id": "A000383",
+  "name": "Alan Armstrong",
+  "before": {
+   "in_office": false,
+   "service_ended_on": null,
+   "service_end_reason": null,
+   "chamber": "senate",
+   "state": "Oklahoma",
+   "district": ""
+  },
+  "after": {
+   "in_office": false,
+   "service_ended_on": "2026-11-30",
+   "service_end_reason": "term_ended",
+   "chamber": "senate",
+   "state": "Oklahoma",
+   "district": ""
+  }
+ }
+]
