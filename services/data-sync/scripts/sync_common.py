@@ -20,7 +20,8 @@ from urllib3.util.retry import Retry
 logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT: Tuple[float, float] = (10.0, 60.0)
-RETRYABLE_STATUS_CODES = (429, 500, 502, 503, 504)
+# 520-524 are Cloudflare origin failures, seen intermittently from api.congress.gov.
+RETRYABLE_STATUS_CODES = (429, 500, 502, 503, 504, 520, 521, 522, 523, 524)
 
 
 def error_status(exc: BaseException) -> Optional[int]:

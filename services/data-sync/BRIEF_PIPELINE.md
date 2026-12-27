@@ -143,9 +143,9 @@ Brief generation uses four independent clients within the same 100-job and
 20-minute limits. Atomic database claims, shared daily AI reservations, the
 30-publication cap, and all evidence and verification gates are unchanged.
 
-Defaults retain `gpt-5-mini` for writing and use a separate, independent verification request. The verifier receives all original passages, not only the extracted facts. `OPENAI_BRIEF_MODEL` and `OPENAI_BRIEF_VERIFIER_MODEL` can be overridden as repository variables.
+Defaults use `gpt-6.1-terra` for writing (OpenAI retired `gpt-5-mini` on 2026-12-11) and a separate, independent verification request. The verifier receives all original passages, not only the extracted facts. `OPENAI_BRIEF_MODEL` and `OPENAI_BRIEF_VERIFIER_MODEL` can be overridden as repository variables.
 
-`BRIEF_PRICING_MODELS` lists the models covered by the configured pricing ceilings. If either selected model is missing, the worker refuses to call the API. Set `BRIEF_INPUT_USD_PER_MILLION` and `BRIEF_OUTPUT_USD_PER_MILLION` to ceilings that cover **both** models, including reasoning output. Default workflow values are 0.25 and 2.00 for `gpt-5-mini`; recheck provider pricing before changing models. These are accounted estimates, not a provider invoice.
+`BRIEF_PRICING_MODELS` lists the models covered by the configured pricing ceilings. If either selected model is missing, the worker refuses to call the API. Set `BRIEF_INPUT_USD_PER_MILLION` and `BRIEF_OUTPUT_USD_PER_MILLION` to ceilings that cover **both** models, including reasoning output. Default workflow values are 1.00 and 5.00 for `gpt-6.1-terra`; recheck provider pricing before changing models. These are accounted estimates, not a provider invoice.
 
 Before each call, the database serializes a conservative reservation against the UTC daily budget. Completed calls record response ID, tokens, model and estimated cost. An uncertain request retains the entire reservation. No automatic HTTP retry can create an unreserved model request. Budget exhaustion defers work to the next UTC day without consuming a failure attempt. Daily publication limits also apply to automated corrections.
 
@@ -360,7 +360,7 @@ and requires a fresh request.
 
 ## Provider throttling and quota failures
 
-An HTTP 429 stops all processor workers for the remainder of that run. Requests
+An HTTP 429, or a 401/403/404 (rejected key or retired model), stops all processor workers for the remainder of that run. Requests
 already in flight can finish, but workers check the shared pause before reserving
 another call or claiming another job. Active jobs return to retry with saved work
 intact and their claim attempt restored, eligible after at least 30 minutes (or a
@@ -369,13 +369,13 @@ mistake a provider outage for successful processing. The pause is run-scoped:
 later scheduled runs can probe again; it does not disable the workflow globally.
 
 `brief_provider_paused` logs include stage, model, HTTP status, error code/type,
-category (`rate_limit`, `quota`, or `unknown_429`), request ID and parsed Retry-After
+category (`rate_limit`, `quota`, `configuration`, or `unknown_429`), request ID and parsed Retry-After
 seconds. Raw error messages, response bodies, prompts and credentials are omitted.
 Quota includes credit balance, organization/project spend, and usage-limit errors;
 these require account attention rather than rapid retries. Unknown/malformed 429s
 still pause safely. See the [OpenAI error-code reference](https://developers.openai.com/api/docs/guides/error-codes).
 
-Explicitly rejected 429 requests settle their existing ledger reservation at zero
+Requests rejected with those statuses settle their existing ledger reservation at zero
 actual dollars, retaining the audit record and diagnostics. This does not rewrite
 historical reservations or change the daily draft-count policy. Timeouts and other
 uncertain failures retain reservations. If settlement fails, the run still pauses

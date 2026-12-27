@@ -288,3 +288,23 @@ def test_fresh_scan_does_not_exclude_older_receipt_dates():
     params = client.get.call_args.args[1]
     assert 'min_date' not in params
     assert params['committee_id'] == 'C00543983'
+
+
+@pytest.mark.parametrize('error,finish_error,expected', [
+    (RequestBudgetReached('budget'), None, 0),
+    (RequestBudgetReached('budget'), ConnectionError('lost'), 1),
+    (FECError('HTTP 500'), None, 1),
+])
+def test_only_a_saved_budget_pause_exits_successfully(monkeypatch, error, finish_error, expected):
+    from unittest.mock import Mock
+    import sync_fec_donations as mod
+    store = Mock(checkpoint={'phase': 'receipts', 'fetched': 10})
+    store.finish.side_effect = finish_error
+    monkeypatch.setattr(mod, 'load_dotenv', lambda *a: None)
+    monkeypatch.setattr(mod, 'require_env', lambda *a: 'test-key')
+    monkeypatch.setattr(mod, 'create_supabase_client', lambda **kw: Mock())
+    monkeypatch.setattr(mod, 'FECClient', lambda *a: Mock(requests=1))
+    monkeypatch.setattr(mod, 'DatabaseStore', lambda *a: store)
+    monkeypatch.setattr(mod, 'sync', Mock(side_effect=error))
+    assert mod.main(['--write', '--cycle', '2026']) == expected
+    store.finish.assert_called_once()

@@ -17,9 +17,9 @@ test('Lee committee discrepancies are blocked; verified figures carry FEC itemiz
   assert.equal(result.coverageEnd, '2026-06-30'); assert.equal(result.sources.length, 1);
   assert.equal(result.fecItemizedIndividualTotal, 1113084.58);
 });
-test('Paul new-quarter committee totals wait; large receipts above FEC itemized total fail', async () => {
+test('Paul new-quarter committee totals wait; large receipts above FEC net itemized total are held', async () => {
   await assert.rejects(verifyContributionFigures({ ...c, total: 97046.15 }, i, now, async () => new Response(html('100,546.15', '2,674,152.80', '09/30/2026'))), /Waiting for FEC reconciliation/);
-  await assert.rejects(verifyContributionFigures(c, { ...i, total: 1113084.59 }, now, fetcher), error => !(error instanceof exports.ContributionDataPending) && /exceed FEC's itemized/.test(error.message));
+  await assert.rejects(verifyContributionFigures(c, { ...i, total: 1113084.59 }, now, fetcher), error => error instanceof exports.ContributionDataPending && /exceed FEC's net itemized/.test(error.message));
 });
 test('individual coverage must use the $1,000 large-receipt scope', async () => {
   for (const minAmount of [null, 0, 200]) await assert.rejects(verifyContributionFigures(c, { ...i, minAmount }, now, fetcher), /incomplete or ambiguous/);
@@ -45,6 +45,14 @@ test('pending data throws at the publication boundary; operational errors are no
 });
 
 
-test('excess imported money remains a failure, not an upstream-data wait', async () => {
+test('excess imported committee money remains a failure, not an upstream-data wait', async () => {
   await assert.rejects(verifyContributionFigures({ ...c, total: c.total + 1 }, i, now, fetcher), error => !(error instanceof exports.ContributionDataPending) && /exceed/.test(error.message));
+});
+
+test('campaigns registered during the cycle may start coverage late; older ones fail closed', async () => {
+  const late = registered => html().replace('01/01/2025', '04/22/2025') + ` Registration date: ${registered}`;
+  assert.equal(parseFecSummary(late('April 29, 2025'), 2026).from, '2025-04-22');
+  const result = await verifyContributionFigures(c, i, now, async () => new Response(late('April 22, 2025')));
+  assert.equal(result.coverageStart, '2025-04-22');
+  for (const body of [late('February 11, 2010'), late('unknown'), html().replace('01/01/2025', '04/22/2025')]) assert.throws(() => parseFecSummary(body, 2026), /unexpected reporting period/);
 });

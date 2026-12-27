@@ -40,11 +40,11 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_BRIEF_MODEL: ${{ vars.OPENAI_BRIEF_MODEL || 'gpt-5-mini' }}
-      OPENAI_BRIEF_VERIFIER_MODEL: ${{ vars.OPENAI_BRIEF_VERIFIER_MODEL || 'gpt-5-mini' }}
-      BRIEF_PRICING_MODELS: ${{ vars.BRIEF_PRICING_MODELS || 'gpt-5-mini' }}
-      BRIEF_INPUT_USD_PER_MILLION: ${{ vars.BRIEF_INPUT_USD_PER_MILLION || '0.25' }}
-      BRIEF_OUTPUT_USD_PER_MILLION: ${{ vars.BRIEF_OUTPUT_USD_PER_MILLION || '2.00' }}
+      OPENAI_BRIEF_MODEL: ${{ vars.OPENAI_BRIEF_MODEL || 'gpt-6.1-terra' }}
+      OPENAI_BRIEF_VERIFIER_MODEL: ${{ vars.OPENAI_BRIEF_VERIFIER_MODEL || 'gpt-6.1-terra' }}
+      BRIEF_PRICING_MODELS: ${{ vars.BRIEF_PRICING_MODELS || 'gpt-6.1-terra' }}
+      BRIEF_INPUT_USD_PER_MILLION: ${{ vars.BRIEF_INPUT_USD_PER_MILLION || '1.00' }}
+      BRIEF_OUTPUT_USD_PER_MILLION: ${{ vars.BRIEF_OUTPUT_USD_PER_MILLION || '5.00' }}
       BRIEF_MODE: ${{ inputs.mode || 'process' }}
       BRIEF_QUEUE: ${{ inputs.queue || 'current' }}
     steps:

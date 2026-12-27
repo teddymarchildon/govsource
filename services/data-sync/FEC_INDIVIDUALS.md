@@ -16,8 +16,9 @@ request budget, while briefs only describe large checks. Coverage records the
 threshold (`fec_individual_coverage.min_amount`); campaigns published under a
 different threshold are queued as never published, and staged data from another
 threshold restarts. Drafting and publication require the $1,000 scope, quote
-FEC's own itemized individual total from the committee summary, and only check
-that the large-receipt total does not exceed it. Committee receipts still
+FEC's own itemized individual total from the committee summary. Negative
+corrections fall below the threshold, so a large-receipt total can exceed FEC's
+net total; those briefs are held for review and reported as waiting. Committee receipts still
 reconcile exactly.
 The reporting line, not the inconsistent OpenFEC `is_individual` flag, defines the category. This includes other persons such as LLCs and tribal governments when reported on that line. Memo entries (`memo_code=X` or `memoed_subtotal=true`) are excluded. Signed
 corrections are retained. Data is not net of refunds and excludes unitemized
