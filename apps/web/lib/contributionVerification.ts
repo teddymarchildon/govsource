@@ -86,10 +86,25 @@ export async function verifyContributionFigures(committees: MemberContributions,
   return { checkedAt: now.toISOString(), coverageStart: starts.sort()[0], coverageEnd: [...ends][0], sources, fecItemizedIndividualTotal: individualCents / 100 };
 }
 
+const FETCH_DATES = /(Committee-category data as of: )(\d{4}-\d{2}-\d{2})(\. Oldest covered individual campaign refresh: )(\d{4}-\d{2}-\d{2})(\. These are retrieval dates)/g;
+
+// Every FEC sync moves the two retrieval dates a brief prints, even when no
+// figure changes. Accept the draft's own dates if they are real and no later than
+// the current import; anything else is left alone and fails the comparison.
+function withCurrentFetchDates(actual: unknown, expected: string) {
+  if (typeof actual !== 'string') return actual;
+  const [drafted, ...extraDrafted] = actual.matchAll(FETCH_DATES);
+  const [current, ...extraCurrent] = expected.matchAll(FETCH_DATES);
+  if (!drafted || !current || extraDrafted.length || extraCurrent.length) return actual;
+  const valid = (day: string, latest: string) => !Number.isNaN(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day && day <= latest;
+  return valid(drafted[2], current[2]) && valid(drafted[4], current[4]) ? actual.replace(drafted[0], current[0]) : actual;
+}
+
 export function assertContributionContent(actual: { points: unknown; sources: unknown; context_markdown?: string | null }, expected: { points: unknown; sources: unknown; context_markdown: string }) {
   const canonical = (value: unknown): string => JSON.stringify(value, (_key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
   // Rebuild immediately before publication; edited financial assertions cannot bypass verification.
+  const comparable = { ...actual, context_markdown: withCurrentFetchDates(actual.context_markdown, expected.context_markdown) };
   for (const key of ['points', 'sources', 'context_markdown'] as const) {
-    if (canonical(actual[key]) !== canonical(expected[key])) throw new Error('Contribution figures or sources changed. Regenerate the verified draft before publishing.');
+    if (canonical(comparable[key]) !== canonical(expected[key])) throw new Error('Contribution figures or sources changed. Regenerate the verified draft before publishing.');
   }
 }

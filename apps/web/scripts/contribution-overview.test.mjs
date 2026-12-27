@@ -166,3 +166,38 @@ test('refresh verifies before replacing an unpublished draft and preserves publi
   const published = handler({ found: { id: 4, version: 3, status: 'published' } });
   assert.equal((await published.route.POST(request(input))).status, 200); assert.equal(published.inserted(), null);
 });
+
+test('publication ignores only the two fetch dates of a drafted overview', () => {
+  const { assertContributionContent } = load('../lib/contributionVerification.ts');
+  const verification = { coverageStart: '2025-01-01', coverageEnd: '2026-09-30', sources: [], fecItemizedIndividualTotal: 100 };
+  const build = (c = {}, i = {}, v = {}) => buildContributionBrief(member, { ...committees, ...c }, { ...individuals, ...i }, { ...verification, ...v });
+  const draft = build();
+  const synced = { refreshedAt: '2026-09-27' };
+  assertContributionContent(draft, build(synced, synced));
+
+  // Any changed figure, count, source or reporting period still blocks, even with newer dates.
+  for (const current of [
+    build({ ...synced, total: 100.02 }, synced),
+    build({ ...synced, count: 4 }, synced),
+    build(synced, { ...synced, total: 42.13 }),
+    build({ ...synced, committeeIds: ['C00000009'] }, synced),
+    build(synced, synced, { coverageEnd: '2026-10-14' }),
+  ]) assert.throws(() => assertContributionContent(draft, current), /figures or sources changed/);
+
+  // Edited prose, and dates that are later than the import, impossible, missing or repeated, still block.
+  const current = build(synced, synced);
+  const context = draft.context_markdown;
+  const sentence = context.match(/Committee-category data as of:.*?These are retrieval dates/)[0];
+  for (const edited of [
+    context.replace('2026-09-20', '2026-09-28'),
+    context.replace('2026-09-19', '2026-09-28'),
+    context.replace('2026-09-20', '2026-02-30'),
+    context.replace('2026-09-20', '2026-13-01'),
+    context.replace('2026-09-20', 'unavailable'),
+    context.replace(sentence, ''),
+    `${context} ${sentence}`,
+    `${context} The campaign raised $5 million.`,
+    context.replace('through 2026-09-30', 'through 2026-09-29'),
+    null,
+  ]) assert.throws(() => assertContributionContent({ ...draft, context_markdown: edited }, current), /figures or sources changed/);
+});
