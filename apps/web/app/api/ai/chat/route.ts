@@ -90,6 +90,10 @@ function getToolDisplayLabel(toolName: string): string {
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 export const maxDuration = 60;
 
+// Must be a reasoning model that supports function tools on the Responses API
+// (the Agents SDK default), because the agent sets a reasoning effort.
+const CHAT_MODEL = process.env.OPENAI_CHAT_MODEL?.trim() || 'gpt-6-luna';
+
 // --- Utility functions ---
 
 const ChatRequestSchema = z.object({
@@ -656,7 +660,9 @@ export async function POST(request: Request) {
         compareVersions,
         getDocumentMetadata,
       ],
-      model: 'gpt-4o-mini'
+      model: CHAT_MODEL,
+      // The API default is medium; low keeps multi-step tool runs responsive.
+      modelSettings: { reasoning: { effort: 'low' } },
     });
 
     // Stream response
