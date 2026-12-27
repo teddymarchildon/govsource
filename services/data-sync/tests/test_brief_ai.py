@@ -263,3 +263,21 @@ def test_only_extraction_uses_low_reasoning_effort(setup,monkeypatch):
     ai.call('draft','instructions',{},schema)
     assert calls[0]['reasoning']=={'effort':'low'}
     assert 'reasoning' not in calls[1]
+
+
+@pytest.mark.parametrize('status', [401, 403, 404])
+def test_rejected_model_or_key_pauses_run_and_releases_budget(setup, monkeypatch, caplog, status):
+    db, ai = setup
+    calls = []
+    def post(*args, **kwargs):
+        calls.append(1)
+        return SimpleNamespace(status_code=status, headers={}, json=lambda: {'error': {
+            'code': 'model_not_found', 'type': 'invalid_request_error', 'message': 'private detail'}})
+    monkeypatch.setattr(brief_ai.requests, 'post', post)
+    with pytest.raises(brief_ai.ProviderPaused, match='configuration'):
+        ai.call('selection', '', {}, {})
+    assert len(calls) == 1 and ai.provider_pause.stopped.is_set()
+    assert db.updates[0]['actual_usd'] == 0
+    diagnostic = db.updates[0]['usage']['response_diagnostics']
+    assert diagnostic['http_status'] == status and diagnostic['error_code'] == 'model_not_found'
+    assert 'private detail' not in caplog.text

@@ -20,6 +20,9 @@ READ_SECONDS_PER_8K_OUTPUT = 180
 # Extraction mostly copies verbatim quotes, so default reasoning effort spends
 # thousands of tokens (and minutes) without improving the result.
 LOW_REASONING_STAGES = frozenset({'extract'})
+# Bad credentials or a retired/unavailable model reject every request alike, so
+# they pause the run like a 429 instead of consuming each job's attempts.
+CONFIGURATION_STATUSES = frozenset({401, 403, 404})
 
 PROMPT_VERSION = 'continuous-v8-plain-language'
 # Versions whose selection and extraction prompts match the current ones. Their paid
@@ -75,7 +78,7 @@ class ProviderPause:
 
     def check(self):
         if self.stopped.is_set():
-            raise ProviderPaused('Provider returned HTTP 429; remaining work paused until a later run')
+            raise ProviderPaused('Provider rejected requests; remaining work paused until a later run')
 
 
 def rejection_diagnostics(response, stage, model):
@@ -90,10 +93,12 @@ def rejection_diagnostics(response, stage, model):
     error = body.get('error', {}) if isinstance(body, dict) else {}
     error = error if isinstance(error, dict) else {}
     code, kind = identifier(error.get('code')), identifier(error.get('type'))
+    status = getattr(response, 'status_code', 429)
     quota_codes = {'insufficient_quota', 'credit_balance_exhausted',
                    'organization_spend_limit_exceeded', 'project_spend_limit_exceeded',
                    'organization_usage_limit_exceeded', 'billing_hard_limit_reached'}
     category = ('quota' if code in quota_codes or kind == 'insufficient_quota' else
+                'configuration' if status in CONFIGURATION_STATUSES else
                 'rate_limit' if code in {'rate_limit_exceeded', 'slow_down'} or kind == 'rate_limit_error' else 'unknown_429')
     retry_after = None
     raw = response.headers.get('retry-after')
@@ -107,11 +112,12 @@ def rejection_diagnostics(response, stage, model):
                 pass
         if retry_after is not None and (not math.isfinite(retry_after) or retry_after < 0):
             retry_after = None
-    return {'http_status': 429, 'stage': stage, 'model': model, 'category': category,
+    return {'http_status': status, 'stage': stage, 'model': model, 'category': category,
             'error_code': code, 'error_type': kind,
             'request_id': identifier(response.headers.get('x-request-id')),
             'retry_after_seconds': retry_after,
             'action': 'Check API credits and account/project limits' if category == 'quota' else
+                      'Check the API key and configured model; the model may be retired' if category == 'configuration' else
                       'Pause this run; retry later, respecting Retry-After'}
 
 
@@ -140,9 +146,9 @@ def validate_json_text(value):
 class AI:
     def __init__(self, db: Any, job_id: int):
         self.db, self.job_id = db, job_id
-        self.writer = os.getenv('OPENAI_BRIEF_MODEL', 'gpt-5-mini')
+        self.writer = os.getenv('OPENAI_BRIEF_MODEL', 'gpt-6.1-terra')
         self.verifier = os.getenv('OPENAI_BRIEF_VERIFIER_MODEL', self.writer)
-        priced_models=set(os.getenv('BRIEF_PRICING_MODELS','gpt-5-mini').split(','))
+        priced_models=set(os.getenv('BRIEF_PRICING_MODELS','gpt-6.1-terra').split(','))
         if self.writer not in priced_models or self.verifier not in priced_models:
             raise ValueError('Configure BRIEF_PRICING_MODELS and price ceilings for both selected models')
         # Explicit ceilings must cover BOTH configured models, including reasoning output.
@@ -217,7 +223,7 @@ class AI:
             request['reasoning'] = {'effort': 'low'}
         response = requests.post('https://api.openai.com/v1/responses', headers={'Authorization':f'Bearer {self.key}'},
             json=request,timeout=(15,self.request_timeout))
-        if getattr(response, 'status_code', None) == 429:
+        if getattr(response, 'status_code', None) in CONFIGURATION_STATUSES | {429}:
             # Signal peers before parsing or accounting: even a database failure
             # must not let the rest of the queue continue spending.
             self.provider_pause.stopped.set()

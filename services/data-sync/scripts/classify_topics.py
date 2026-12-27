@@ -31,7 +31,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
-DEFAULT_MODEL = "gpt-5-nano"
+DEFAULT_MODEL = "gpt-6-luna"
 DEFAULT_LIMIT = 100
 DEFAULT_LOOKBACK_DAYS = 90
 DEFAULT_MAX_SOURCE_CHARS = 12_000
@@ -42,6 +42,10 @@ RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 class ClassificationError(RuntimeError):
     """Raised when a record cannot be classified safely."""
+
+
+class ProviderConfigurationError(ClassificationError):
+    """The key or model is rejected, so every remaining record would fail too."""
 
 
 @dataclass(frozen=True)
@@ -272,7 +276,7 @@ def response_payload(
                 "content": user_content,
             },
         ],
-        "reasoning": {"effort": "minimal"},
+        "reasoning": {"effort": "none"},
         "max_output_tokens": 800,
         "store": False,
         "text": {
@@ -441,7 +445,12 @@ class OpenAIResponsesClient:
             raise ClassificationError("OpenAI request produced no response")
         if not response.ok:
             request_id = response.headers.get("x-request-id", "unknown")
-            raise ClassificationError(
+            error_type = (
+                ProviderConfigurationError
+                if response.status_code in (401, 403, 404)
+                else ClassificationError
+            )
+            raise error_type(
                 f"OpenAI request failed ({response.status_code}, request {request_id}): "
                 f"{response.text[:500]}"
             )
@@ -534,6 +543,10 @@ def classify_candidates(
                 "write" if write else "dry-run",
                 json.dumps(summary, sort_keys=True),
             )
+        except ProviderConfigurationError as exc:
+            stats.failed += 1
+            logger.error("Stopping: check the OpenAI key and model: %s", exc)
+            break
         except Exception as exc:
             stats.failed += 1
             logger.exception(

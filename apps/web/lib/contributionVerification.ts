@@ -30,7 +30,12 @@ export function parseFecSummary(html: string, cycle: number) {
   const dates = summary.match(/Coverage dates:\s*(\d{2})\/(\d{2})\/(\d{4})\s+to\s+(\d{2})\/(\d{2})\/(\d{4})/);
   if (!dates) throw new Error('FEC coverage dates unavailable.');
   const from = `${dates[3]}-${dates[1]}-${dates[2]}`, to = `${dates[6]}-${dates[4]}-${dates[5]}`;
-  if (from !== `${cycle - 1}-01-01` || to < from || to > `${cycle}-12-31` || Number.isNaN(Date.parse(to))) throw new Error('FEC summary has an unexpected reporting period.');
+  // Committees registered during the cycle start reporting later than January 1.
+  // A late start for an older committee is still ambiguous and fails closed.
+  const cycleStart = `${cycle - 1}-01-01`;
+  const registeredYear = Number(text.match(/Registration date:\s*[A-Z][a-z]+ \d{1,2}, (\d{4})/)?.[1]);
+  const startValid = from === cycleStart || (from > cycleStart && registeredYear >= cycle - 1);
+  if (!startValid || to < from || to > `${cycle}-12-31` || Number.isNaN(Date.parse(to))) throw new Error('FEC summary has an unexpected reporting period.');
   const amount = (label: string) => {
     const matches = [...summary.matchAll(new RegExp(`${label}\\s+\\$([\\d,]+\\.\\d{2})(?!\\d)`, 'g'))];
     if (matches.length !== 1) throw new Error(`FEC summary field unavailable: ${label}.`);
@@ -52,7 +57,7 @@ export async function verifyContributionFigures(committees: MemberContributions,
     if (age > 8 * 86400000) throw new ContributionDataPending('Contribution imports are stale; waiting for a refresh before drafting or publishing.');
   }
   let committeeCents = 0, individualCents = 0;
-  const ends = new Set<string>();
+  const ends = new Set<string>(), starts: string[] = [];
   const sources = [];
   for (const id of ids) {
     if (!/^C\d{8}$/.test(id)) throw new Error('Invalid FEC committee ID.');
@@ -61,13 +66,14 @@ export async function verifyContributionFigures(committees: MemberContributions,
     if (!response.ok) throw new Error(`FEC source unavailable for ${id} (${response.status}).`);
     const summary = parseFecSummary(await response.text(), cycle);
     if (summary.to > now.toISOString().slice(0, 10)) throw new Error('FEC coverage date is in the future.');
-    committeeCents += summary.committeeCents; individualCents += summary.individualCents; ends.add(summary.to);
+    committeeCents += summary.committeeCents; individualCents += summary.individualCents; ends.add(summary.to); starts.push(summary.from);
     sources.push({ id: `summary_${id}`, label: `FEC financial summary: ${id}`, url });
   }
   if (ends.size !== 1) throw new ContributionDataPending('Campaign committees have different reporting coverage dates; waiting for aligned FEC data.');
   // Committee receipts are a complete import and must reconcile exactly. Large
-  // individual receipts are a subset of FEC's itemized total, so they can only
-  // be bounded by it; the brief cites FEC's own total for the whole category.
+  // individual receipts omit negative corrections (they fall below the minimum),
+  // so they can legitimately exceed FEC's net itemized total. The comparison
+  // would mislead readers, so hold the brief without failing the job. The brief cites FEC's own total for the whole category.
   const committeeDifference = committeeCents - cents(committees.total);
   if (committeeDifference) {
     const difference = `committee difference $${(committeeDifference / 100).toFixed(2)}.`;
@@ -76,8 +82,8 @@ export async function verifyContributionFigures(committees: MemberContributions,
     if (committeeDifference < 0) throw new Error(`FEC reconciliation failed: ${difference} Imported totals exceed the FEC summary; review original filings before publication.`);
     throw new ContributionDataPending(`Waiting for FEC reconciliation: ${difference} Refresh or reconcile original filings before publication; publication remains blocked.`);
   }
-  if (cents(individuals.total) > individualCents) throw new Error(`FEC reconciliation failed: large individual receipts ($${individuals.total.toFixed(2)}) exceed FEC's itemized individual total ($${(individualCents / 100).toFixed(2)}); review original filings before publication.`);
-  return { checkedAt: now.toISOString(), coverageStart: `${cycle - 1}-01-01`, coverageEnd: [...ends][0], sources, fecItemizedIndividualTotal: individualCents / 100 };
+  if (cents(individuals.total) > individualCents) throw new ContributionDataPending(`Held for review: large individual receipts ($${individuals.total.toFixed(2)}) exceed FEC's net itemized individual total ($${(individualCents / 100).toFixed(2)}), usually because of negative corrections; review original filings. Publication remains blocked.`);
+  return { checkedAt: now.toISOString(), coverageStart: starts.sort()[0], coverageEnd: [...ends][0], sources, fecItemizedIndividualTotal: individualCents / 100 };
 }
 
 export function assertContributionContent(actual: { points: unknown; sources: unknown; context_markdown?: string | null }, expected: { points: unknown; sources: unknown; context_markdown: string }) {

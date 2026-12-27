@@ -51,14 +51,14 @@ def completed_response(classification=None, *, response_id="resp_test"):
 
 def test_response_payload_uses_strict_canonical_topic_schema():
     payload = classify_topics.response_payload(
-        model="gpt-5-nano",
+        model="gpt-6-luna",
         system_prompt="Classify records",
         record={"title": "Health coverage rule"},
         topic_slugs=["health", "taxes"],
     )
 
-    assert payload["model"] == "gpt-5-nano"
-    assert payload["reasoning"] == {"effort": "minimal"}
+    assert payload["model"] == "gpt-6-luna"
+    assert payload["reasoning"] == {"effort": "none"}
     assert payload["store"] is False
     output_format = payload["text"]["format"]
     assert output_format["strict"] is True
@@ -159,7 +159,7 @@ def test_openai_client_parses_structured_response_without_sdk_dependency():
             return Response()
 
     result = classify_topics.OpenAIResponsesClient(
-        "secret", "gpt-5-nano", session=Session()
+        "secret", "gpt-6-luna", session=Session()
     ).classify(
         system_prompt="Classify",
         record={"title": "Health coverage rule"},
@@ -206,7 +206,7 @@ def test_openai_client_retries_semantically_invalid_classification():
     session = Session()
     result = classify_topics.OpenAIResponsesClient(
         "secret",
-        "gpt-5-nano",
+        "gpt-6-luna",
         session=session,
         max_validation_attempts=3,
     ).classify(
@@ -249,7 +249,7 @@ def test_openai_client_stops_after_validation_attempt_limit():
     session = Session()
     client = classify_topics.OpenAIResponsesClient(
         "secret",
-        "gpt-5-nano",
+        "gpt-6-luna",
         session=session,
         max_validation_attempts=2,
     )
@@ -369,7 +369,7 @@ def test_persist_classification_uses_atomic_rpc():
             Supabase(),
             candidate,
             classification,
-            model="gpt-5-nano",
+            model="gpt-6-luna",
             fingerprint="abc123",
         )
         == 1
@@ -377,3 +377,32 @@ def test_persist_classification_uses_atomic_rpc():
     assert captured["name"] == "replace_ai_topic_assignments"
     assert captured["params"]["p_metadata"]["content_sha256"] == "abc123"
     assert captured["params"]["p_assignments"][0]["is_primary"] is True
+
+
+@pytest.mark.parametrize("status,calls", [(404, 1), (401, 1), (400, 3)])
+def test_rejected_model_or_key_stops_the_batch(monkeypatch, status, calls):
+    class Response:
+        ok = False
+        status_code = status
+        headers = {}
+        text = "rejected"
+
+    class Session:
+        count = 0
+
+        def post(self, url, **kwargs):
+            self.count += 1
+            return Response()
+
+    session = Session()
+    monkeypatch.setattr(classify_topics, "classification_input", lambda *a, **k: {"title": "Rule"})
+    candidates = [classify_topics.Candidate("agency_document", i, "2026-12-27", {}) for i in range(3)]
+    stats = classify_topics.classify_candidates(
+        None,
+        classify_topics.OpenAIResponsesClient("secret", "retired-model", session=session),
+        candidates,
+        [{"slug": "health", "name": "Health", "description": "Health"}],
+        max_source_chars=100,
+        write=True,
+    )
+    assert session.count == stats.failed == calls

@@ -7,9 +7,11 @@ import argparse
 import logging
 import os
 import sys
+import time
 from datetime import date, datetime
 from typing import Any, Dict, Iterator, List, Optional
 
+import httpx
 from dotenv import load_dotenv
 from sync_common import (
     RateLimiter,
@@ -258,6 +260,63 @@ def document_exists(supabase: Any, document_number: str) -> bool:
     return bool(result.data)
 
 
+def write_document(
+    supabase: Any,
+    client: FederalRegisterClient,
+    number: str,
+    existing: Optional[Dict[str, Any]],
+    *,
+    skip_storage: bool,
+) -> None:
+    detail = client.detail(number)
+    row = document_row(detail)
+    if not row["remote_document_number"]:
+        raise UpstreamAPIError(
+            f"Detail response for {number} is missing its number"
+        )
+    if not skip_storage:
+        row.update(upload_document_files(supabase, client, detail, existing))
+    result = upsert_preserving_missing(
+        supabase,
+        "agency_document",
+        row,
+        "remote_document_number",
+    )
+    if not result.data:
+        raise RuntimeError(f"Document upsert returned no ID for {number}")
+    supabase.rpc(
+        "replace_agency_document_relationships",
+        {
+            "p_agency_document_id": result.data[0]["id"],
+            "p_agency_ids": agency_ids_for_document(supabase, detail),
+        },
+    ).execute()
+    if os.getenv('BRIEF_PIPELINE_TRACKING') == '1':
+        supabase.rpc('note_brief_source_refresh', {
+            'p_type': 'agency_document', 'p_id': result.data[0]['id'],
+        }).execute()
+
+
+def sync_document(
+    supabase: Any,
+    client: FederalRegisterClient,
+    number: str,
+    existing: Optional[Dict[str, Any]],
+    *,
+    skip_storage: bool,
+) -> None:
+    """Every write is idempotent, so a dropped database connection is safe to replay."""
+    for attempt in range(3):
+        try:
+            write_document(supabase, client, number, existing, skip_storage=skip_storage)
+            return
+        except httpx.TransportError as exc:
+            if attempt == 2:
+                raise
+            logger.warning("Retrying document %s (attempt %d/3): %s", number, attempt + 2, exc)
+            time.sleep(2 ** (attempt + 1))
+
+
 def sync_documents_to_supabase(
     supabase: Any,
     client: FederalRegisterClient,
@@ -298,33 +357,7 @@ def sync_documents_to_supabase(
             if existing and stored_content_complete(existing):
                 stats.skipped += 1
                 continue
-            detail = client.detail(number)
-            row = document_row(detail)
-            if not row["remote_document_number"]:
-                raise UpstreamAPIError(
-                    f"Detail response for {number} is missing its number"
-                )
-            if not skip_storage:
-                row.update(upload_document_files(supabase, client, detail, existing))
-            result = upsert_preserving_missing(
-                supabase,
-                "agency_document",
-                row,
-                "remote_document_number",
-            )
-            if not result.data:
-                raise RuntimeError(f"Document upsert returned no ID for {number}")
-            supabase.rpc(
-                "replace_agency_document_relationships",
-                {
-                    "p_agency_document_id": result.data[0]["id"],
-                    "p_agency_ids": agency_ids_for_document(supabase, detail),
-                },
-            ).execute()
-            if os.getenv('BRIEF_PIPELINE_TRACKING') == '1':
-                supabase.rpc('note_brief_source_refresh', {
-                    'p_type': 'agency_document', 'p_id': result.data[0]['id'],
-                }).execute()
+            sync_document(supabase, client, number, existing, skip_storage=skip_storage)
             stats.written += 1
         except Exception as exc:
             stats.failed += 1

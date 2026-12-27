@@ -44,7 +44,7 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      OPENAI_TOPIC_MODEL: ${{ vars.OPENAI_TOPIC_MODEL || 'gpt-5-nano' }}
+      OPENAI_TOPIC_MODEL: ${{ vars.OPENAI_TOPIC_MODEL || 'gpt-6-luna' }}
       AI_CLASSIFICATION_LIMIT: ${{ inputs.limit || '100' }}
       AI_CLASSIFICATION_LOOKBACK_DAYS: ${{ inputs.lookback_days || '90' }}
       AI_CLASSIFICATION_RECORD_TYPE: ${{ inputs.record_type || 'all' }}

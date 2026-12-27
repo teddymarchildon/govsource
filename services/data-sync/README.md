@@ -86,7 +86,7 @@ python scripts/classify_topics.py --limit 100 --lookback-days 90 --write
 python scripts/classify_topics.py --record-type cluster --limit 25 --write
 ```
 
-The default model is `gpt-5-nano`; override it with `--model` or the
+The default model is `gpt-6-luna`; override it with `--model` or the
 `OPENAI_TOPIC_MODEL` environment variable. Each successful classification is
 immediately stored as an approved primary topic plus up to two approved
 secondary topics. The job records the model, prompt version, response ID,

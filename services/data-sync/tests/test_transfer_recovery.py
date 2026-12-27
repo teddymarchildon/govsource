@@ -316,3 +316,35 @@ def test_targeted_recovery_bypasses_listing(monkeypatch):
     )
     assert stats.written == 2
     assert stats.failed == 0
+
+
+@pytest.mark.parametrize("failures,written", [(1, 1), (3, 0)])
+def test_dropped_database_connection_replays_the_document(monkeypatch, failures, written):
+    calls = []
+
+    def write(*args, **kwargs):
+        calls.append(args)
+        if len(calls) <= failures:
+            raise httpx.RemoteProtocolError("Server disconnected")
+
+    monkeypatch.setattr(federal, "write_document", write)
+    stats = federal.sync_documents_to_supabase(None, None, document_numbers=["2026-03002"])
+    assert (stats.written, stats.failed) == (written, 1 - written)
+    assert len(calls) == min(failures + 1, 3)
+
+
+def test_document_errors_other_than_disconnects_are_not_replayed(monkeypatch):
+    calls = []
+
+    def write(*args, **kwargs):
+        calls.append(args)
+        raise upstream_error(500)
+
+    monkeypatch.setattr(federal, "write_document", write)
+    assert federal.sync_documents_to_supabase(None, None, document_numbers=["1"]).failed == 1
+    assert len(calls) == 1
+
+
+def test_cloudflare_origin_errors_are_retried():
+    retry = sync_common.build_http_session().get_adapter("https://api.congress.gov").max_retries
+    assert retry.is_retry("GET", 520) and not retry.is_retry("GET", 404)

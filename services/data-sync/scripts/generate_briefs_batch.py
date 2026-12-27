@@ -27,7 +27,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
-DEFAULT_MODEL = "gpt-5-mini"
+DEFAULT_MODEL = "gpt-6.1-terra"
 MAX_GENERATED_DEK_LENGTH = 300
 MAX_GENERATION_ATTEMPTS = 3
 TARGET_COUNTS = {"congress": 30, "executive_order": 24, "cluster": 26}

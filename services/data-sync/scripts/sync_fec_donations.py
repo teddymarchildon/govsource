@@ -502,16 +502,21 @@ def main(argv=None):
         code = str(getattr(exc,'code',''))
         if re.fullmatch(r'(?:[0-9A-Z]{5}|PGRST[0-9]{3})',code):
             message += f' (database code {code})'
+        checkpoint_ok = True
         if store:
             try:
                 store.finish('partial' if partial else 'failed', message)
             except Exception:
+                checkpoint_ok = False
                 LOG.error('Unable to release FEC lease; it expires automatically')
-        LOG.error('data_sync_summary=%s', json.dumps({'job': 'fec', 'status': 'partial' if partial else 'failed',
+        # A full import spans several daily request budgets. A pause with saved
+        # progress is expected; a pause that could not be saved is a failure.
+        paused = partial and checkpoint_ok
+        (LOG.warning if paused else LOG.error)('data_sync_summary=%s', json.dumps({'job': 'fec', 'status': 'partial' if paused else 'failed',
             'requests': client.requests if client else 0, 'error': message,
             'phase':getattr(store,'checkpoint',{}).get('phase'),
             'fetched':getattr(store,'checkpoint',{}).get('fetched')}))
-        return 2 if partial else 1
+        return 0 if paused else 1
 
 
 if __name__ == '__main__':
