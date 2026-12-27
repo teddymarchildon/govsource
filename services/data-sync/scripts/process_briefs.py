@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 
 from brief_ai import AI, BudgetExhausted, DraftLimitReached, ProviderPause, ProviderPaused, ResponseWithheld, validate_json_text, DRAFT, EXTRACTION, SELECTION, VERIFICATION, PROMPT_VERSION, SELECTION_COMPATIBLE_VERSIONS
 from brief_requests import discover_requests
-from brief_editorial import editorial_rank, rank_queue, quality_passes, EDITORIAL_WRITING, EDITORIAL_VERIFICATION
+from brief_editorial import editorial_rank, rank_queue, quality_passes, wording_only_failure, EDITORIAL_WRITING, EDITORIAL_VERIFICATION
 from brief_style import PLAIN_ENGLISH_STYLE, plain_definitions, repetition_issues, style_issues
 from brief_prefilter import prefilter_reason, filter_queue
 from brief_evidence import EvidenceUnavailable, EvidenceReviewRequired, build_packet, fingerprint, validate_packet
@@ -84,6 +84,16 @@ def restore_literal_quote(quote: str, source: str) -> str:
     return match.group(0) if match else quote
 
 
+def table_percent(literal: str, refs: list[dict], cited: str) -> bool:
+    # Tables put "percent" in the column header, so a cell reads "158 1,038 15.2".
+    # Accept only a quoted cell that follows another numeric cell and has no other
+    # unit, from a passage that mentions percent. The verifier still checks meaning.
+    if not literal.endswith('%') or not re.search(r'percent|%',cited,re.IGNORECASE):
+        return False
+    cell = re.compile(r'(?<![\w$.,])\d[\d,.]*\s+'+re.escape(literal[:-1])+r'(?![\d%]|[.,]\d|\s*[a-z$])')
+    return any(cell.search(ref.get('quote','')) for ref in refs)
+
+
 def citation_errors(claim: dict, passages: list[dict]) -> list[str]:
     by_id = {p['id']:p['text'] for p in passages}
     source_ids = {p['id']:p.get('source_id') for p in passages}
@@ -131,7 +141,7 @@ def citation_errors(claim: dict, passages: list[dict]) -> list[str]:
         # still checks the entity, denominator, and legal qualification.
         spelled_percent=(literal.endswith('%') and re.search(
             r'(?<![\d.,])'+re.escape(literal[:-1])+r'\s+percent\b',cited))
-        if literal not in cited and not spelled_percent:
+        if literal not in cited and not spelled_percent and not table_percent(literal,refs,cited):
             errors.append(f'Unsupported number: {number}')
     return errors
 
@@ -198,14 +208,44 @@ def validate_draft(draft: dict, packet: dict) -> list[str]:
     return errors
 
 
-def verification_passes(report: dict, draft: dict) -> bool:
+def claims_supported(report: dict, draft: dict) -> bool:
     expected = {k for k,v in draft_claims(draft).items() if v['text'].strip()}
     claims = report.get('claims') or []
-    return (report.get('passed') is True and report.get('status_correct') is True
-            and quality_passes(report.get('editorial_quality'))
-            and report.get('material_omissions') == [] and report.get('issues') == []
+    return (report.get('status_correct') is True and report.get('material_omissions') == []
             and len(claims)==len(expected) and {c.get('field') for c in claims}==expected
             and all(c.get('supported') is True for c in claims))
+
+
+def verification_passes(report: dict, draft: dict) -> bool:
+    return (report.get('passed') is True and report.get('factually_accurate') is True
+            and quality_passes(report.get('editorial_quality'))
+            and report.get('issues') == [] and claims_supported(report,draft))
+
+
+def wording_review_notes(report: dict | None, draft: dict | None) -> str | None:
+    """Editor notes for a factually sound draft held only for wording, else None."""
+    if (not draft or not report or report.get('deterministic_passed') is not True
+            or report.get('factually_accurate') is not True
+            or not claims_supported(report,draft)
+            or not wording_only_failure(report.get('editorial_quality'))):
+        return None
+    notes = [n.strip() for n in [*(report['editorial_quality'].get('issues') or []),*(report.get('issues') or [])] if n.strip()]
+    if not notes:
+        return None
+    return ('Wording to fix before publishing. The automated checker found the facts supported but flagged:\n'
+            + '\n'.join(f'- {n}' for n in dict.fromkeys(notes))
+            + '\nDelete these notes once the wording is fixed.')[:12000]
+
+
+def accepts_wording_review(db: Any, report: dict) -> bool:
+    """Ask the database gate, which stays authoritative. Hold the draft if it is not installed yet."""
+    try:
+        return db.rpc('brief_wording_review_only',{'p_verification':report}).execute().data is True
+    except Exception as exc:
+        if getattr(exc,'code',None) != 'PGRST202':
+            raise
+        log.warning('Apply the wording_only_editor_review migration to send wording-only drafts to editors')
+        return False
 
 
 def assemble(job: dict, draft: dict) -> dict:
@@ -441,9 +481,19 @@ def process(db: Any, job: dict, token: str, *, ai_factory=AI, deadline=None, pro
         feedback = report.get('issues',[])+report.get('material_omissions',[])+[c['reason'] for c in report['claims'] if not c['supported']]
         if not quality_passes(report.get('editorial_quality')):
             feedback += (report.get('editorial_quality') or {}).get('issues', []) or ['Draft fails the editorial-quality rubric; add supported explanation, not filing metadata or repeated points.']
+        feedback = feedback or ['The checker did not confirm factual accuracy. Recheck every claim against its evidence.']
         work.pop('draft',None)
         work.update({'repair':repair+1,'feedback':feedback,'previous_draft':draft})
         checkpoint()
+    notes = wording_review_notes(last_report,last_draft)
+    if notes:
+        last_report['editor_notes'] = notes
+        if accepts_wording_review(db,last_report):
+            assembled = assemble(job,last_draft)
+            validate_manifest([{**assembled,'primary_record':{'type':job['item_type']}}])
+            complete(db,job,token,'verified',selection['reason'],draft=assembled,report=last_report,ai=ai)
+            log.info('Job %s goes to editorial review with wording notes',job['id'])
+            return 'verified'
     complete(db,job,token,'withheld','Verification failed after two repairs',draft=last_draft,report=last_report,ai=ai)
     return 'withheld'
 

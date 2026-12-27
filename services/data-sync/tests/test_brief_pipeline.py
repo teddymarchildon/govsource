@@ -21,7 +21,7 @@ def draft():
 
 
 def report(d):
-    return {'passed':True,'status_correct':True,'material_omissions':[],'issues':[],
+    return {'passed':True,'factually_accurate':True,'status_correct':True,'material_omissions':[],'issues':[],
             'editorial_quality':dict(passed=True,issues=[],**{k:True for k in QUALITY_CHECKS}),
             'claims':[{'field':k,'supported':True,'reason':'Supported'} for k,v in draft_claims(d).items() if v['text']]}
 
@@ -209,13 +209,31 @@ def test_percent_display_requires_same_numeric_value_and_unit(source,passes):
     assert (citation_errors(c,[{**PASSAGE,'text':source}])==[])==passes
 
 
+TABLE='Species Take Abundance Percent\nKogia spp.  2 1,385 0.1 Beaked\nwhales 158 1,038 15.2 Rough-toothed dolphin 3'
+
+
+@pytest.mark.parametrize('text,quote,source,passes',[
+    ('Take equals 15.2% of the population.','whales 158 1,038 15.2',TABLE,True),
+    ('Take equals 15.2% of the population.','whales 158 1,038 15.2 Rough-toothed',TABLE,True),
+    ('Take equals 5.2% of the population.','whales 158 1,038 15.2',TABLE,False),
+    ('Take equals 15% of the population.','whales 158 1,038 15.2',TABLE,False),
+    ('Take equals 15.2% of the population.','Kogia spp.  2 1,385 0.1 Beaked',TABLE,False),
+    ('Take equals 15.2% of the population.','whales 158 1,038 15.2',TABLE.replace('Percent','Count'),False),
+    ('Fees rise 15%.','Within 30 15 days of notice','Within 30 15 days of notice. 2 percent',False),
+    ('Fees rise 15%.','comments close in 15','comments close in 15 days. 2 percent',False),
+])
+def test_percent_from_table_cell_needs_quoted_numeric_row(text,quote,source,passes):
+    c={'text':text,'evidence':[{'passage_id':'s1','quote':quote}]}
+    assert (citation_errors(c,[{**PASSAGE,'text':source}])==[])==passes
+
+
 def test_all_prose_including_headline_needs_evidence():
     d=draft();assert validate_draft(d,{'passages':[PASSAGE]})==[]
     d['title']['evidence']=[]
     assert any(e.startswith('title:') for e in validate_draft(d,{'passages':[PASSAGE]}))
 
 
-@pytest.mark.parametrize('mutation',[lambda r:r.update(status_correct=False),lambda r:r.update(material_omissions=['Missing exemption']),lambda r:r['claims'].pop(),lambda r:r['claims'].append(r['claims'][0]),lambda r:r['claims'][0].update(supported=False)])
+@pytest.mark.parametrize('mutation',[lambda r:r.update(status_correct=False),lambda r:r.update(factually_accurate=False),lambda r:r.update(material_omissions=['Missing exemption']),lambda r:r['claims'].pop(),lambda r:r['claims'].append(r['claims'][0]),lambda r:r['claims'][0].update(supported=False)])
 def test_verifier_cannot_pass_with_missing_checks_or_contradictions(mutation):
     d=draft();r=report(d);assert verification_passes(r,d)
     mutation(r);assert not verification_passes(r,d)
