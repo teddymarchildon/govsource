@@ -1,0 +1,53 @@
+name: Refresh Congress member roster
+
+on:
+  schedule:
+    # Daily, after noon Eastern so January 3 changes are picked up the same day
+    # if the House Clerk and Senate have published them.
+    - cron: '37 18 * * *'
+  workflow_dispatch:
+    inputs:
+      write:
+        description: Apply the changes (leave off to preview them)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: govsource-member-roster
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    # Scheduled writes stay off until the migration is applied and a preview reviewed.
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.MEMBER_ROSTER_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/data-sync
+    env:
+      PYTHONUNBUFFERED: '1'
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: services/data-sync/requirements.runtime.txt
+      - run: pip install -r requirements.runtime.txt
+      - name: Compare with the official rosters
+        run: >-
+          python scripts/refresh_member_roster.py --report reports/member-roster.json
+          ${{ (github.event_name == 'schedule' || inputs.write) && '--write' || '' }}
+      - name: Save roster report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: member-roster
+          path: services/data-sync/reports/member-roster.json
+          if-no-files-found: ignore

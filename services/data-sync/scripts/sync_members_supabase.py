@@ -5,6 +5,7 @@ Script to sync members of Congress from the Congress API to Supabase.
 import argparse
 import logging
 import sys
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple, cast
 
 from dotenv import load_dotenv
@@ -242,6 +243,7 @@ def parse_member_data(member_data: Dict[str, Any]) -> Dict[str, Any]:
             "phone": phone,
             "state": state,
             "district": district,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
         }
 
         return member_data
@@ -402,8 +404,8 @@ def main() -> int:
     parser.add_argument(
         "--max-batches",
         type=int,
-        default=10,
-        help="Maximum number of batches to sync when using limit=-1 (default: 10)",
+        default=20,
+        help="Maximum number of batches to sync when using limit=-1 (default: 20)",
     )
     args = parser.parse_args()
 
@@ -475,7 +477,11 @@ def main() -> int:
 
             # Check if we've reached the maximum number of batches
             if args.limit == -1 and batch_num >= args.max_batches:
-                logger.info(f"Reached maximum number of batches ({args.max_batches})")
+                # A full last page means members were left out, so fail visibly.
+                logger.error(
+                    f"Stopped at {args.max_batches} batches before the end of the list"
+                )
+                stats.failed += 1
                 break
 
             batch_num += 1

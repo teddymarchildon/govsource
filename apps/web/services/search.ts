@@ -99,7 +99,7 @@ export async function globalSearch(query: string, limit = 5): Promise<GlobalSear
       .or(`title.ilike.${likePattern},bill_unique_id.ilike.${likePattern},law_title.ilike.${likePattern}`)
       .limit(limit),
     supabase.from('congressman')
-      .select('id, full_name, party, state, chamber, bioguide_id')
+      .select('*')
       .or(`full_name.ilike.${likePattern},last_name.ilike.${likePattern}`)
       .limit(limit),
     supabase.from('agency')
@@ -134,7 +134,7 @@ export async function globalSearch(query: string, limit = 5): Promise<GlobalSear
       ...member,
       type: 'congressman',
       url: `/congress-members/${member.id}`,
-      displayText: `${member.full_name} (${member.party}-${member.state})`,
+      displayText: `${member.full_name} (${member.party}-${member.state})${member.in_office === false ? ' · Former member' : ''}`,
     })),
     agencies: (agencies.data ?? []).map((agency) => ({
       ...agency,

@@ -78,6 +78,9 @@ export interface Congressman {
   address?: string;
   bioguide_id?: string;
   chamber?: string;
+  in_office?: boolean | null;
+  service_ended_on?: string | null;
+  service_end_reason?: 'died' | 'resigned' | 'term_ended' | null;
 }
 
 export interface CongressmanTerm {

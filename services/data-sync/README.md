@@ -162,6 +162,37 @@ and agency reference rows exist, then manually run **Daily data sync**. Review
 the first few run durations and upstream request volumes before increasing the
 bounded page and record limits in the workflow files.
 
+## Congress member roster
+
+`refresh_member_roster.py` decides who is in office by comparing the
+`congressman` table with the official [House Clerk](https://clerk.house.gov/xml/lists/MemberData.xml)
+and [Senate](https://www.senate.gov/general/contact_information/senators_cfm.xml)
+rosters. It records when and why service ended, adds new members, and updates
+the chamber, state and district of sitting members. It never deletes anyone, so
+their bills, briefs and contributions stay linked. It needs no Congress.gov key.
+
+```bash
+python scripts/refresh_member_roster.py --report reports/member-roster.json  # preview
+python scripts/refresh_member_roster.py --write
+```
+
+- `in_office` is null until a member is first reconciled; the site then falls
+  back to open terms from Congress.gov.
+- The Clerk publishes dates for House departures. The Senate does not, and both
+  rosters can lag by days, so add those to `data/member_service_overrides.json`
+  with a source. An override wins over a roster that still lists the member.
+- At a new Congress the job changes nothing until both chambers publish rosters
+  for it, and fails if that takes more than 14 days. Members missing from the new
+  rosters are recorded as `term_ended` on January 3.
+- More than 25 departures at once (150 in the first 60 days of a Congress) stops
+  the run unless `--allow-large-change` is passed.
+
+`refresh-member-roster.yml` can always be run manually, as a preview unless
+**write** is ticked. Its daily schedule runs only when the repository variable
+`MEMBER_ROSTER_ENABLED` is `true`; apply the
+`20261227230000_member_service_status.sql` migration first. The weekly member
+sync still supplies term history and party changes from Congress.gov.
+
 ## FEC candidate-to-member mapping
 
 Itemized individual records and employer/occupation summaries are maintained by

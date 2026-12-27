@@ -7,7 +7,7 @@ import { ArrowUpRight, CalendarDays, Globe, Landmark, MapPin, Phone } from 'luci
 import BillCard from '@/components/BillCard';
 import Breadcrumbs from '@/components/Breadcrumbs';
 import SaveButton from '@/components/SaveButton';
-import { getInitials, getMemberRole, getPartyBadgeClass, getPartyLabel } from '@/components/directory/directoryUtils';
+import { getInitials, getMemberRole, getPartyBadgeClass, getPartyLabel, getServiceEndLabel, isFormerMember } from '@/components/directory/directoryUtils';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -17,7 +17,6 @@ type Props = { member: Congressman; sponsoredBills: Bill[]; cosponsoredBills: Bi
 type PolicyAreaStat = { total: number; becameLaw: number };
 type YearStat = { total: number; sponsored: number; cosponsored: number; becameLaw: number };
 
-const formatTermYears = (term: CongressmanTerm) => `${term.start_year}–${term.end_year || 'Present'}`;
 const formatTermPosition = (term: CongressmanTerm) => getMemberRole({ chamber: term.chamber, state: term.state, district: term.district });
 const isDifferentParty = (party: string, other?: string) => Boolean(other) && getPartyLabel(party) !== getPartyLabel(other);
 
@@ -68,6 +67,13 @@ export default function CongressMemberDetailClient({ member, sponsoredBills, cos
     };
   }, [cosponsoredBills, member.party, sponsoredBills]);
 
+  const former = isFormerMember(member);
+  const serviceEnd = getServiceEndLabel(member);
+  // Congress.gov can leave a term open for a while after a member leaves.
+  const formatTermYears = (term: CongressmanTerm) => {
+    const end = term.end_year || (former ? member.service_ended_on?.slice(0, 4) : 'Present');
+    return end ? `${term.start_year}–${end}` : `From ${term.start_year}`;
+  };
   const currentTerm = terms.find((term) => !term.end_year) || terms[0];
 
   return (
@@ -80,15 +86,16 @@ export default function CongressMemberDetailClient({ member, sponsoredBills, cos
           <div className="flex min-w-0 items-start gap-4 md:gap-6">
             <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-xl font-bold text-primary ring-1 ring-primary/15 md:h-20 md:w-20 md:text-2xl">{getInitials(member.full_name)}</div>
             <div className="min-w-0">
-              <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-primary"><Landmark className="h-4 w-4" /> Member of Congress</p>
+              <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-primary"><Landmark className="h-4 w-4" /> {former ? 'Former member of Congress' : 'Member of Congress'}</p>
               <h1 className="text-balance text-3xl font-bold leading-tight text-foreground md:text-4xl">{member.full_name}</h1>
               <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                 <Badge variant="outline" className={getPartyBadgeClass(member.party)}>{getPartyLabel(member.party)}</Badge>
                 <span>{getMemberRole(member)}</span>
+                {serviceEnd ? <span>· {serviceEnd}</span> : null}
               </div>
               <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-                {member.phone ? <a href={`tel:${member.phone}`} className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-primary"><Phone className="h-4 w-4" />{member.phone}</a> : null}
-                {member.website ? <a href={member.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"><Globe className="h-4 w-4" />Official website<ArrowUpRight className="h-3.5 w-3.5" /></a> : null}
+                {member.phone && !former ? <a href={`tel:${member.phone}`} className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-primary"><Phone className="h-4 w-4" />{member.phone}</a> : null}
+                {member.website && !former ? <a href={member.website} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"><Globe className="h-4 w-4" />Official website<ArrowUpRight className="h-3.5 w-3.5" /></a> : null}
               </div>
             </div>
           </div>
@@ -124,7 +131,7 @@ export default function CongressMemberDetailClient({ member, sponsoredBills, cos
                 <div key={term.id} className="grid gap-2 py-5 first:pt-0 last:pb-0 sm:grid-cols-[9rem_1fr_auto] sm:items-center">
                   <div><p className="font-semibold">{term.congress}th Congress</p><p className="text-sm text-muted-foreground">{formatTermYears(term)}</p></div>
                   <p className="flex items-center gap-2 text-sm"><MapPin className="h-4 w-4 text-muted-foreground" />{formatTermPosition(term)}</p>
-                  {!term.end_year ? <Badge>Current</Badge> : null}
+                  {!term.end_year && !former ? <Badge>Current</Badge> : null}
                 </div>
               ))}</div> : <EmptyState>No congressional terms are available.</EmptyState>}
             </CardContent>
