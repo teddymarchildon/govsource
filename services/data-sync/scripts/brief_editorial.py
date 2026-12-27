@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 RANK_VERSION = 'reader-value-v1'
 QUALITY_CHECKS = ('reader_value', 'adds_explanation', 'context_not_metadata',
                   'paraphrases_sources', 'timing_clear', 'no_filler', 'plain_language')
+# An editor can fix these by rewording. Every other check concerns substance.
+WORDING_CHECKS = frozenset({'no_filler', 'plain_language'})
 
 
 def editorial_rank(kind, row):
@@ -107,6 +109,15 @@ def quality_passes(quality):
             and quality.get('issues') == [])
 
 
+
+def wording_only_failure(quality):
+    """True when at least one check failed and every failure is a wording check."""
+    if not isinstance(quality, dict) or any(not isinstance(quality.get(k), bool) for k in QUALITY_CHECKS):
+        return False
+    failed = {k for k in QUALITY_CHECKS if quality[k] is False}
+    return bool(failed) and failed <= WORDING_CHECKS
+
+
 EDITORIAL_WRITING = (
     'Write an explanation, not a condensed filing. Answer the reader question in the supplied selection plan. '
     'Identify the affected audience and concrete change, then develop at least two distinct source-supported '
@@ -142,5 +153,9 @@ EDITORIAL_VERIFICATION = (
     'across the dek, points and context. Name the term or repeated fact in issues when this fails. '
     'A brief can be entirely factual and still fail quality. Fail unsupported negative claims (for example '
     'that a rule does not change some requirement) unless the source supports the distinction. '
+    'Set factually_accurate separately from passed: true only when every claim, date, number, scope, exception '
+    'and legal status is correct and complete, and every remaining issue is purely about wording, such as an '
+    'unexplained term or a vague sentence. Set it false if any issue, in any field, involves a wrong, '
+    'misleading, overbroad or missing fact, or if you are unsure. '
     'For every failed check, give specific repair feedback tied to the actual draft; never require padding. '
 )

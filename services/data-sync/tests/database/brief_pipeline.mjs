@@ -344,4 +344,41 @@ for (const fn of ['shortlist_brief_job(bigint,uuid,integer,text)','claim_shortli
 }
 console.log('PASS: scored shortlist ranking, leases, paced draft slots, expiry, supersession, and permissions');
 
+// Wording-only drafts reach the editor with notes; anything factual stays blocked.
+await db.exec(readFileSync(root+'apps/web/supabase/migrations/20261227210000_wording_only_editor_review.sql','utf8'));
+await db.exec("update brief_job set status='withheld' where status in ('pending','retry','processing','shortlisted')");
+const wordingQuality={...quality,passed:false,no_filler:true,plain_language:false,issues:['Explain the term']};
+const wordingReport={passed:false,deterministic_passed:true,factually_accurate:true,status_correct:true,material_omissions:[],issues:[],
+ claims:[{field:'title',supported:true}],editorial_quality:wordingQuality,editor_notes:'Explain the term'};
+assert.equal(await scalar('select brief_wording_review_only($1)',[wordingReport]),true);
+for (const bad of [null,{},{...wordingReport,passed:true},{...wordingReport,deterministic_passed:false},{...wordingReport,factually_accurate:false},
+ {...wordingReport,factually_accurate:undefined},{...wordingReport,status_correct:false},{...wordingReport,material_omissions:['Missing']},
+ {...wordingReport,claims:[]},{...wordingReport,claims:undefined},{...wordingReport,claims:[{field:'title',supported:true},{field:'dek',supported:false}]},
+ {...wordingReport,claims:[{field:'title'}]},{...wordingReport,editor_notes:' '},{...wordingReport,editorial_quality:{...wordingQuality,plain_language:true}},
+ {...wordingReport,editorial_quality:{...wordingQuality,timing_clear:false}},{...wordingReport,editorial_quality:{...wordingQuality,adds_explanation:false}}])
+ assert.equal(await scalar('select brief_wording_review_only($1)',[bad]),false,JSON.stringify(bad));
+await db.exec("insert into bill(id,title) values(1001,'Wording only')");
+const wordingJob=await scalar("select enqueue_brief_job('bill',1001,1,'wording','wording','bill',$1,$2,95)",[await scalar("select brief_source_bundle('bill',1001)"),packet]);
+assert.equal((await db.query("select * from claim_brief_job($1,'current')",[token])).rows[0].id,wordingJob);
+const wordingDraft={...draft,slug:'wording-only',context_markdown:'Supported context.'};
+await assert.rejects(()=>db.query("select finish_brief_job($1,$2,'verified','r',$3,$4)",[wordingJob,token,wordingDraft,{...wordingReport,factually_accurate:false}]),/Verification required/);
+await assert.rejects(()=>db.query("select finish_brief_job($1,$2,'verified','r',null,$3)",[wordingJob,token,wordingReport]),/Verification required/);
+await db.query("select finish_brief_job($1,$2,'verified','r',$3,$4)",[wordingJob,token,wordingDraft,wordingReport]);
+assert.equal(await scalar('select passed from brief_attempt where job_id=$1',[wordingJob]),false,'the real verdict is kept');
+await db.exec('update brief_pipeline_settings set editorial_review_required=false,publication_enabled=true,daily_publication_limit=100');
+assert.equal(await scalar('select count(*) from publishable_brief_jobs(100) where id=$1',[wordingJob]),0);
+await assert.rejects(()=>db.query('select publish_verified_brief($1)',[wordingJob]),/Verified evidence required/);
+await db.exec('update brief_pipeline_settings set editorial_review_required=true,publication_enabled=false');
+assert.equal(await scalar('select count(*) from publishable_brief_jobs(100) where id=$1',[wordingJob]),1);
+const wordingBriefId=await scalar('select stage_verified_brief($1)',[wordingJob]);
+const wordingBrief=(await db.query('select status,published_at,editor_notes,generation_metadata from brief where id=$1',[wordingBriefId])).rows[0];
+assert.equal(wordingBrief.status,'review');
+assert.equal(wordingBrief.published_at,null);
+assert.equal(wordingBrief.editor_notes,'Explain the term');
+assert.equal(wordingBrief.generation_metadata.wording_review,true);
+assert.equal(await scalar("select has_function_privilege('anon','public.brief_wording_review_only(jsonb)','execute')"),false);
+for (const fn of ['finish_brief_job(bigint,uuid,text,text,jsonb,jsonb,text,text,text)','stage_verified_brief(bigint)','publishable_brief_jobs(integer)'])
+ assert.equal(await scalar("select has_function_privilege('anon',$1,'execute')",['public.'+fn]),false,'replacing functions keeps permissions');
+console.log('PASS: wording-only drafts reach editors with notes and never publish automatically');
+
 await db.close();

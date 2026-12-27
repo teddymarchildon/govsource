@@ -44,6 +44,72 @@ def test_accurate_but_thin_draft_is_repaired_then_withheld():
     assert ai.stages.count('write') == 3
 
 
+class ReviewDB(DB):
+    def __init__(self, gate=True):
+        super().__init__(); self.gate = gate; self.last = None
+    def rpc(self, name, args):
+        self.last = name
+        return super().rpc(name, args)
+    def execute(self):
+        if self.last == 'brief_wording_review_only':
+            self.last = None
+            if isinstance(self.gate, Exception):
+                raise self.gate
+            return SimpleNamespace(data=self.gate)
+        return super().execute()
+
+
+def wording_ai(mutate=lambda r: None):
+    class WordingAI(FakeAI):
+        def call(self, stage, *args, **kwargs):
+            result = super().call(stage, *args, **kwargs)
+            if stage == 'verify':
+                result.update(passed=False, issues=['Needs plainer terms.'])
+                result['editorial_quality'].update(passed=False, plain_language=False, issues=['Explain "response costs".'])
+                mutate(result)
+            return result
+    return WordingAI(None, None)
+
+
+def finished(db):
+    return [args for name, args in db.calls if name == 'finish_brief_job'][-1]
+
+
+def test_wording_only_failure_goes_to_editor_with_notes_after_repairs():
+    ai, db = wording_ai(), ReviewDB()
+    assert process(db, job(), 'lease', ai_factory=lambda *a: ai) == 'verified'
+    assert ai.stages.count('write') == 3, 'repairs are still attempted first'
+    done = finished(db)
+    assert done['p_verification']['passed'] is False
+    assert 'Explain "response costs".' in done['p_verification']['editor_notes']
+    assert 'Needs plainer terms.' in done['p_verification']['editor_notes']
+    assert done['p_draft']['slug']
+
+
+@pytest.mark.parametrize('mutate', [
+    lambda r: r.update(factually_accurate=False), lambda r: r.pop('factually_accurate'),
+    lambda r: r.update(status_correct=False), lambda r: r.update(material_omissions=['Missing exemption']),
+    lambda r: r['claims'][0].update(supported=False), lambda r: r['claims'].pop(),
+    lambda r: r['editorial_quality'].update(timing_clear=False),
+    lambda r: r['editorial_quality'].update(adds_explanation=False),
+    lambda r: r['editorial_quality'].pop('reader_value'),
+    lambda r: r['editorial_quality'].update(plain_language=True)])
+def test_factual_or_substantive_failure_is_never_routed_to_editor(mutate):
+    db = ReviewDB()
+    assert process(db, job(), 'lease', ai_factory=lambda *a: wording_ai(mutate)) == 'withheld'
+    assert not any(name == 'brief_wording_review_only' for name, _ in db.calls)
+
+
+def test_wording_drafts_stay_withheld_until_the_database_gate_accepts():
+    missing = RuntimeError('Could not find the function'); missing.code = 'PGRST202'
+    for gate in (False, missing):
+        db = ReviewDB(gate)
+        assert process(db, job(), 'lease', ai_factory=lambda *a: wording_ai()) == 'withheld'
+        assert finished(db)['p_status'] == 'withheld'
+    with pytest.raises(RuntimeError, match='connection'):
+        process(ReviewDB(RuntimeError('connection lost')), job(), 'lease', ai_factory=lambda *a: wording_ai())
+
+
 def test_selection_without_a_reader_plan_is_stopped_before_paid_extraction():
     class VagueAI(FakeAI):
         def call(self, stage, *args, **kwargs):

@@ -1,3 +1,18 @@
+## Wording-only drafts go to editors — December 27, 2026
+
+Apply `20261227210000_wording_only_editor_review.sql`. Until it is installed the
+worker keeps withholding these drafts and logs a warning.
+
+After two repairs, a draft whose only failed checks are `no_filler` or
+`plain_language` enters `/admin/briefs` with `review` status and the checker's
+feedback in Editor notes. The verifier must also set `factually_accurate`, support
+every claim, confirm the legal status and report no material omission. Every other
+failure is still withheld, including drafts that failed the literal quotation,
+number and style checks, because those never reached the verifier. The database
+repeats these conditions in `brief_wording_review_only`, records the attempt as
+not passed, and never publishes such a draft automatically. Fix the wording and
+clear the notes before publishing.
+
 ## Current editorial policy — October 31, 2026
 
 This section supersedes the automatic-publication and throughput guidance below.
