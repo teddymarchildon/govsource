@@ -526,6 +526,11 @@ def classify_candidates(
             record = classification_input(
                 supabase, candidate, max_source_chars=max_source_chars
             )
+            if candidate.record_type == "cluster" and not record.get("source_excerpt"):
+                # A case name alone is a guess, and an approved topic is never revisited.
+                stats.skipped += 1
+                logger.info("Skipping cluster %s: no opinion text yet", candidate.record_id)
+                continue
             fingerprint = content_fingerprint(record)
             classification = openai.classify(
                 system_prompt=system_prompt,

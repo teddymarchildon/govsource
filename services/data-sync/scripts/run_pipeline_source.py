@@ -17,6 +17,7 @@ from sync_common import create_supabase_client, get_json, require_env, UpstreamA
 
 log = logging.getLogger(__name__)
 SCRIPTS = Path(__file__).resolve().parent
+RECENT_CASE_DAYS = 90
 
 
 def reference_due(row, now=None):
@@ -118,7 +119,7 @@ def ledger_send(original_send, reserve, *, retries=2, backoff_seconds=30.0, slee
 
 
 def courtlistener(db, checkpoint, reference=False):
-    from sync_court_opinions import CourtListenerClient, sync_opinions_to_supabase
+    from sync_court_opinions import CourtListenerClient, starting_cursors, sync_opinions_to_supabase
     client = CourtListenerClient(require_env('COURT_LISTENER_API_KEY'),
         minimum_request_interval=float(os.getenv('COURT_LISTENER_MINIMUM_REQUEST_INTERVAL','72')),
         max_api_requests=int(os.getenv('COURT_LISTENER_MAX_API_REQUESTS','120')),
@@ -138,9 +139,24 @@ def courtlistener(db, checkpoint, reference=False):
         rows=fetch_all_courts(client.session,per_page=100,page_limit=40,rate_limiter=client.rate_limiter)
         db.table('court').upsert([map_court_to_row(r) for r in rows if r.get('id')],on_conflict='remote_id').execute()
     else:
-        stats=sync_opinions_to_supabase(db,client,court_remote_id='scotus',per_page=20,max_pages=5)
-        if stats.failed:
-            raise RuntimeError(f'{stats.failed} CourtListener records failed')
+        # Read newly filed cases first and on their own: CourtListener re-edits old cases
+        # in bulk, and that backlog must not delay new decisions. Both positions start
+        # from the same point, before new cases move the newest stored record forward.
+        if not checkpoint.get('recent') or not checkpoint.get('all'):
+            start=starting_cursors(db)
+            checkpoint['recent']=checkpoint.get('recent') or dict(start)
+            checkpoint['all']=checkpoint.get('all') or dict(start)
+        recent=(datetime.now(timezone.utc)-timedelta(days=RECENT_CASE_DAYS)).date().isoformat()
+        failed=0
+        try:
+            for lane,filed_since in (('recent',recent),('all',None)):
+                failed+=sync_opinions_to_supabase(db,client,court_remote_id='scotus',per_page=20,max_pages=5,
+                    cursors=checkpoint[lane],filed_since=filed_since).failed
+        finally:
+            # Keep one pass's progress even if the other fails.
+            db.table('brief_source_run').update({'checkpoint':checkpoint}).eq('source','courtlistener').execute()
+        if failed:
+            raise RuntimeError(f'{failed} CourtListener records failed')
     return checkpoint
 
 
