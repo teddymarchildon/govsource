@@ -14,6 +14,7 @@ import {
   type FilterChip,
 } from "@/components/listing/FilterToolbar";
 import { FilterPopover } from "@/components/listing/FilterPopover";
+import { parseCalendarDate, toCalendarDateString } from "@/utils/calendarDate";
 
 interface LawsClientProps {
   initialLaws: Law[];
@@ -33,10 +34,10 @@ export default function LawsClient({ initialLaws, policyAreas }: LawsClientProps
   const [selectedPolicyArea, setSelectedPolicyArea] = useState<PolicyArea | ''>(currentPolicyArea as PolicyArea | '');
   const [searchQuery, setSearchQuery] = useState(currentSearchQuery);
   const [startDate, setStartDate] = useState<Date | undefined>(
-    currentStartDate ? new Date(currentStartDate) : undefined,
+    parseCalendarDate(currentStartDate),
   );
   const [endDate, setEndDate] = useState<Date | undefined>(
-    currentEndDate ? new Date(currentEndDate) : undefined,
+    parseCalendarDate(currentEndDate),
   );
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(currentSortOrder === 'asc' ? 'asc' : 'desc');
   const [initialLoadComplete, _setInitialLoadComplete] = useState(true); // Already loaded from server
@@ -73,11 +74,11 @@ export default function LawsClient({ initialLaws, policyAreas }: LawsClientProps
 
       // Apply date range filter if provided
       if (startDate) {
-        baseQuery = baseQuery.gte('law_enacted_date', startDate.toISOString().split('T')[0]);
+        baseQuery = baseQuery.gte('law_enacted_date', toCalendarDateString(startDate));
       }
 
       if (endDate) {
-        baseQuery = baseQuery.lte('law_enacted_date', endDate.toISOString().split('T')[0]);
+        baseQuery = baseQuery.lte('law_enacted_date', toCalendarDateString(endDate));
       }
 
       // Execute the query
@@ -121,8 +122,8 @@ export default function LawsClient({ initialLaws, policyAreas }: LawsClientProps
 
       if (selectedPolicyArea) params.set('policy_area', selectedPolicyArea);
       if (searchQuery) params.set('search', searchQuery);
-      if (startDate) params.set('start_date', startDate.toISOString().split('T')[0]);
-      if (endDate) params.set('end_date', endDate.toISOString().split('T')[0]);
+      if (startDate) params.set('start_date', toCalendarDateString(startDate));
+      if (endDate) params.set('end_date', toCalendarDateString(endDate));
       if (sortOrder !== 'desc') params.set('sort_order', sortOrder);
 
       const queryString = params.toString();

@@ -14,6 +14,7 @@ import {
   type FilterChip,
 } from "@/components/listing/FilterToolbar";
 import { FilterPopover } from "@/components/listing/FilterPopover";
+import { parseCalendarDate, toCalendarDateString } from "@/utils/calendarDate";
 
 interface AgencyRulesClientProps {
   initialRules: AgencyDocument[];
@@ -36,10 +37,10 @@ export default function AgencyRulesClient({ initialRules, agencies }: AgencyRule
   const [ruleType, setRuleType] = useState(currentRuleType);
   const [searchQuery, setSearchQuery] = useState(currentSearchQuery);
   const [startDate, setStartDate] = useState<Date | undefined>(
-    currentStartDate ? new Date(currentStartDate) : undefined,
+    parseCalendarDate(currentStartDate),
   );
   const [endDate, setEndDate] = useState<Date | undefined>(
-    currentEndDate ? new Date(currentEndDate) : undefined,
+    parseCalendarDate(currentEndDate),
   );
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(currentSortOrder === 'asc' ? 'asc' : 'desc');
   const [initialLoadComplete, _setInitialLoadComplete] = useState(true); // Already loaded from server
@@ -78,10 +79,10 @@ export default function AgencyRulesClient({ initialRules, agencies }: AgencyRule
         baseQuery = baseQuery.ilike("title", `%${searchQuery}%`);
       }
       if (startDate) {
-        baseQuery = baseQuery.gte("publication_date", startDate.toISOString().split('T')[0]);
+        baseQuery = baseQuery.gte("publication_date", toCalendarDateString(startDate));
       }
       if (endDate) {
-        baseQuery = baseQuery.lte("publication_date", endDate.toISOString().split('T')[0]);
+        baseQuery = baseQuery.lte("publication_date", toCalendarDateString(endDate));
       }
       // Always exclude Executive Orders (they belong on the dedicated EO page)
       baseQuery = baseQuery.neq("subtype", "Executive Order");
@@ -120,8 +121,8 @@ export default function AgencyRulesClient({ initialRules, agencies }: AgencyRule
     if (selectedAgencyId) params.set("agency_id", selectedAgencyId);
     if (ruleType) params.set("type", ruleType);
     if (searchQuery) params.set("search", searchQuery);
-    if (startDate) params.set("start_date", startDate.toISOString().split('T')[0]);
-    if (endDate) params.set("end_date", endDate.toISOString().split('T')[0]);
+    if (startDate) params.set("start_date", toCalendarDateString(startDate));
+    if (endDate) params.set("end_date", toCalendarDateString(endDate));
     if (sortOrder !== "desc") params.set("sort_order", sortOrder);
     const queryString = params.toString();
     const url = queryString ? `/agency-rules?${queryString}` : "/agency-rules";

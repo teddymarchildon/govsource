@@ -21,6 +21,7 @@ import {
   type FilterChip,
 } from "@/components/listing/FilterToolbar";
 import { FilterPopover } from "@/components/listing/FilterPopover";
+import { parseCalendarDate, toCalendarDateString } from "@/utils/calendarDate";
 
 interface BillsClientProps {
   initialBills: Bill[];
@@ -46,10 +47,10 @@ export default function BillsClient({
   >(currentPolicyArea as PolicyArea | "");
   const [searchQuery, setSearchQuery] = useState(currentSearchQuery);
   const [startDate, setStartDate] = useState<Date | undefined>(
-    currentStartDate ? new Date(currentStartDate) : undefined,
+    parseCalendarDate(currentStartDate),
   );
   const [endDate, setEndDate] = useState<Date | undefined>(
-    currentEndDate ? new Date(currentEndDate) : undefined,
+    parseCalendarDate(currentEndDate),
   );
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">(
     currentSortOrder === "asc" ? "asc" : "desc",
@@ -91,14 +92,14 @@ export default function BillsClient({
       if (startDate) {
         baseQuery = baseQuery.gte(
           "introduced_date",
-          startDate.toISOString().split("T")[0],
+          toCalendarDateString(startDate),
         );
       }
 
       if (endDate) {
         baseQuery = baseQuery.lte(
           "introduced_date",
-          endDate.toISOString().split("T")[0],
+          toCalendarDateString(endDate),
         );
       }
 
@@ -152,8 +153,8 @@ export default function BillsClient({
       if (selectedPolicyArea) params.set("policy_area", selectedPolicyArea);
       if (searchQuery) params.set("search", searchQuery);
       if (startDate)
-        params.set("start_date", startDate.toISOString().split("T")[0]);
-      if (endDate) params.set("end_date", endDate.toISOString().split("T")[0]);
+        params.set("start_date", toCalendarDateString(startDate));
+      if (endDate) params.set("end_date", toCalendarDateString(endDate));
       if (sortOrder !== "desc") params.set("sort_order", sortOrder);
 
       const queryString = params.toString();
