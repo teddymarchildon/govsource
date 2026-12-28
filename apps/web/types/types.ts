@@ -8,6 +8,8 @@ export interface Bill {
   policy_area?: string;
   bill_unique_id?: string;
   law_enacted_date?: string;
+  /** Set by the loaders, which see every action; most_recent_action alone cannot tell. */
+  expired_label?: string | null;
   sponsor?: { congressman: Congressman }
   cosponsors?: ({ congressman: Congressman }[])
   most_recent_action?: {

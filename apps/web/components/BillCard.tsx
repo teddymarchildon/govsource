@@ -49,7 +49,9 @@ export default function BillCard({ bill }: BillCardProps) {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         {bill.introduced_date ? <span>Introduced {formatDate(bill.introduced_date)}</span> : null}
         {bill.introduced_date ? <span aria-hidden="true">·</span> : null}
-        <span>{bill.congress}th Congress</span>
+        {bill.expired_label
+          ? <span className="font-medium text-foreground">{bill.expired_label}</span>
+          : <span>{bill.congress}th Congress</span>}
       </div>
 
       {bill.most_recent_action ? (

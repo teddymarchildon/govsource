@@ -2,6 +2,7 @@ import 'server-only';
 
 import { cache } from 'react';
 import { createClient } from '@/utils/supabase/server';
+import { getExpiredLabel, getExpiredNotice } from '@/utils/billStatus';
 import type { LegislationDetail } from '@/types/legislation';
 import type { Bill, Congressman, Law } from '@/types/types';
 
@@ -10,6 +11,7 @@ export type LegislationKind = 'bill' | 'law';
 type LegislationListingRow = Omit<Bill, 'sponsor'> & Omit<Partial<Law>, 'sponsor'> & {
   sponsor?: Array<{ congressman: Congressman }>;
   actions?: Array<NonNullable<Bill['most_recent_action']>>;
+  texts?: Array<{ type: string | null }>;
 };
 
 function normalizeBillListing(row: LegislationListingRow): Bill {
@@ -17,7 +19,9 @@ function normalizeBillListing(row: LegislationListingRow): Bill {
     ...row,
     sponsor: row.sponsor?.[0]?.congressman ? { congressman: row.sponsor[0].congressman } : undefined,
     most_recent_action: row.actions?.[0] ?? null,
+    expired_label: getExpiredLabel(row),
     actions: undefined,
+    texts: undefined,
   } as Bill;
 }
 
@@ -33,11 +37,10 @@ export const getRecentBills = cache(async (limit = 50): Promise<Bill[]> => {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from('bill')
-    .select('*, sponsor:sponsored_bills(congressman:congressman(*)), actions:bill_action!bill_id(id, date, text, type)')
+    .select('*, sponsor:sponsored_bills(congressman:congressman(*)), actions:bill_action!bill_id(id, date, text, type), texts:bill_text!bill_id(type)')
     .is('law_enacted_date', null)
     .order('introduced_date', { ascending: false, nullsFirst: false })
     .order('date', { referencedTable: 'actions', ascending: false })
-    .limit(1, { referencedTable: 'actions' })
     .limit(limit);
 
   if (error) throw error;
@@ -98,3 +101,15 @@ export const getLegislationDetail = cache(
     } as unknown as LegislationDetail;
   }
 );
+
+/** Notice for pages about a bill, such as a brief written while it was pending. */
+export async function getExpiredBillNotice(id: string): Promise<string | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from('bill')
+    .select('congress, type, law_enacted_date, law_number, sync_pending, sync_missing_fields, actions:bill_action!bill_id(date, text), texts:bill_text!bill_id(type)')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? getExpiredNotice(data) : null;
+}

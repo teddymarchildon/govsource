@@ -1,3 +1,25 @@
+## Bills from a finished Congress — January 3, 2027
+
+`scripts/bill_status.py` decides what happened to a bill once its Congress ended
+(noon Eastern, January 3 of odd years). No setup or migration is needed; the date
+alone switches it on.
+
+- **Expired:** did not clear both chambers in the same form. The free prefilter
+  skips it, including shortlisted jobs, jobs with saved AI work and bills with
+  previous coverage. A vetoed bill is skipped the same way.
+- **Cleared both chambers:** stays eligible for 45 days while it may still be
+  signed, then is skipped. A later signature changes the source and queues it again.
+- **Adopted resolutions:** a simple resolution its chamber agreed to, or a
+  concurrent resolution both agreed to, is finished rather than expired and is
+  screened as usual. Joint resolutions follow the rules for bills.
+- **Unknown:** no action history of its own. It is never called expired.
+
+Editor requests still run. The evidence and the writer's and checker's instructions
+then say the bill expired. The site applies the same rule in
+`apps/web/utils/billStatus.ts`; both are tested against
+`tests/fixtures/bill_outcomes.json`, so change them together. Published briefs show
+a notice above the text, but their wording is not rewritten.
+
 ## Wording-only drafts go to editors — December 27, 2026
 
 Apply `20261227210000_wording_only_editor_review.sql`. Until it is installed the
@@ -283,12 +305,13 @@ and text metadata, explicit unchanged paperwork renewals, closed scientific
 grant-review meetings, and internal Senior Executive Service performance-review
 board memberships. Mixed/new/revised collections, uncertain notices, rules,
 presidential documents, court opinions, advanced bills, saved AI work, and items
-with previous coverage remain eligible for normal screening. Full evidence is
+with previous coverage remain eligible for normal screening, except for dead bills
+from a finished Congress (see the top of this file). Full evidence is
 validated first. Optional missing bill summaries/cosponsors do not block an
 introduction-only decision.
 
 Skipped jobs retain their evidence, fingerprint, and a versioned `Prefilter
-routine-v2` reason. The queue sweep compares status, source revision and update
+routine-v3` reason. The queue sweep compares status, source revision and update
 time before writing, so it cannot take a job from a concurrent worker. Source
 changes still use normal revision discovery. No filtered job can publish.
 

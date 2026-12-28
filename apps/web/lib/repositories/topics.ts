@@ -2,6 +2,7 @@ import 'server-only';
 
 import { cache } from 'react';
 import { createAdminClient } from '@/utils/supabase/admin';
+import { getExpiredLabel } from '@/utils/billStatus';
 import { isContentType } from '@/utils/contentReferences';
 import type { Brief } from '@/types/brief';
 import type { ContentReference } from '@/types/content';
@@ -17,6 +18,7 @@ type AssignmentRow = { record_id: string | number };
 type BillRow = Bill & Partial<Law> & {
   sponsor?: Array<{ congressman: Congressman }>;
   actions?: Array<NonNullable<Bill['most_recent_action']>>;
+  texts?: Array<{ type: string | null }>;
 };
 type AgencyDocumentRow = AgencyDocument & {
   agencies?: Array<{ agency: Agency }>;
@@ -40,7 +42,9 @@ function normalizeBill(row: BillRow): Bill | Law {
     ...row,
     sponsor: row.law_enacted_date ? sponsor : sponsor ? { congressman: sponsor } : undefined,
     most_recent_action: actions[0] ?? null,
+    expired_label: getExpiredLabel(row),
     actions: undefined,
+    texts: undefined,
   };
   return normalized as Bill | Law;
 }
@@ -149,7 +153,7 @@ export const getTopicPageData = cache(async (slug: string): Promise<TopicPageDat
     briefIds.length ? liveBriefBase().in('id', briefIds) : Promise.resolve({ data: [], error: null }),
     legacyBriefAreas.length ? liveBriefBase().overlaps('policy_areas', legacyBriefAreas) : Promise.resolve({ data: [], error: null }),
     billIds.length
-      ? supabase.from('bill').select('*, sponsor:sponsored_bills!bill_id(congressman:congressman(*)), actions:bill_action!bill_id(id,date,text,type)').in('id', billIds).order('introduced_date', { ascending: false })
+      ? supabase.from('bill').select('*, sponsor:sponsored_bills!bill_id(congressman:congressman(*)), actions:bill_action!bill_id(id,date,text,type), texts:bill_text!bill_id(type)').in('id', billIds).order('introduced_date', { ascending: false })
       : Promise.resolve({ data: [], error: null }),
     documentIds.length
       ? supabase.from('agency_document').select('*, agencies:agency_agencydocument!agency_document_id(agency:agency(*))').in('id', documentIds).order('publication_date', { ascending: false })

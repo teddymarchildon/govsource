@@ -2,12 +2,15 @@ import 'server-only';
 
 import { cache } from 'react';
 import { createClient } from '@/utils/supabase/server';
+import { getExpiredLabel } from '@/utils/billStatus';
 import type { Bill, Congressman, CongressmanTerm } from '@/types/types';
 
 type BillRelationshipRow = {
   bill: (Bill & {
     sponsor?: Array<{ congressman: Congressman }>;
     cosponsors?: Array<{ congressman: Congressman }>;
+    actions?: Array<{ date: string | null; text: string | null }>;
+    texts?: Array<{ type: string | null }>;
   }) | null;
 };
 
@@ -19,7 +22,10 @@ function normalizeBillRelationship(row: BillRelationshipRow): Bill | null {
       ? { congressman: row.bill.sponsor[0].congressman }
       : undefined,
     cosponsors: row.bill.cosponsors?.map(({ congressman }) => ({ congressman })) ?? [],
-  };
+    expired_label: getExpiredLabel(row.bill),
+    actions: undefined,
+    texts: undefined,
+  } as Bill;
 }
 
 const PAGE_SIZE = 1000;
@@ -76,7 +82,9 @@ export const getCongressMemberDetail = cache(
       bill:bill(
         *,
         sponsor:sponsored_bills!bill_id(congressman:congressman(*)),
-        cosponsors:cosponsored_bills!bill_id(congressman:congressman(*))
+        cosponsors:cosponsored_bills!bill_id(congressman:congressman(*)),
+        actions:bill_action!bill_id(date, text),
+        texts:bill_text!bill_id(type)
       )
     `;
 

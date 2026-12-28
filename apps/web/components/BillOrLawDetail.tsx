@@ -5,6 +5,7 @@ import Link from 'next/link';
 import ReactMarkdown from 'react-markdown';
 import { Download, ExternalLink, FileText, GripVertical, MessageSquareText, PanelRightClose, PanelRightOpen, ScrollText, Users } from 'lucide-react';
 
+import { getExpiredLabel } from '@/utils/billStatus';
 import { getPolicyAreaColors } from '@/utils/policyColors';
 import type { Congressman } from '@/types/types';
 import type { LegislationDetail, LegislationText } from '@/types/legislation';
@@ -100,6 +101,7 @@ export default function BillOrLawDetail({ item, texts, sponsors, cosponsors, act
   const itemNoun = isLaw ? 'law' : 'bill';
   const title = isLaw ? item.law_title || item.title : item.title;
   const number = isLaw ? `Public Law ${item.law_number || `${item.congress}-${item.number}`}` : `${item.type.toUpperCase()}. ${item.number}`;
+  const expiredLabel = isLaw ? null : getExpiredLabel({ ...item, actions, texts });
   const dateLabel = isLaw ? 'Enacted' : 'Introduced';
   const date = isLaw ? item.law_enacted_date : item.introduced_date;
 
@@ -271,7 +273,7 @@ export default function BillOrLawDetail({ item, texts, sponsors, cosponsors, act
           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             <Badge variant="outline" className={item.policy_area ? getPolicyAreaColors(item.policy_area) : ''}>{item.policy_area || 'Uncategorized'}</Badge>
             {date ? <><span aria-hidden="true">·</span><span>{dateLabel} {formatLegislationDate(date)}</span></> : null}
-            <span aria-hidden="true">·</span><span>{item.congress}th Congress</span>
+            <span aria-hidden="true">·</span>{expiredLabel ? <span className="font-medium text-foreground">{expiredLabel}</span> : <span>{item.congress}th Congress</span>}
             {sponsors[0] ? <><span aria-hidden="true">·</span><span>Sponsored by <Link href={`/congress-members/${sponsors[0].id}`} className="font-medium text-primary hover:underline">{sponsors[0].full_name}</Link></span></> : null}
           </div>
         </div>

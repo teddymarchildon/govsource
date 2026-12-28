@@ -7,6 +7,7 @@ import BriefTeaser from '@/components/briefs/BriefTeaser';
 import BriefArticle from '@/components/briefs/BriefArticle';
 import { getBriefCanonicalUrl, serializeBriefArticleSchema } from '@/utils/briefSeo';
 import { briefInstitution } from '@/utils/briefSelection';
+import { getExpiredBillNotice } from '@/lib/repositories/legislation';
 import { getPublishedBriefBySlug, getPublishedBriefsBySection } from '@/lib/repositories/briefs';
 
 export const dynamic = 'force-dynamic';
@@ -24,6 +25,16 @@ export async function generateMetadata({ params }: BriefPageProps): Promise<Meta
     description: brief.dek || brief.points[0]?.text.slice(0, 160),
     alternates: { canonical: getBriefCanonicalUrl(brief.slug!) },
   };
+}
+
+async function expiredNotice(brief: Brief): Promise<string | null> {
+  if (brief.primary_item_type !== 'bill') return null;
+  try {
+    return await getExpiredBillNotice(brief.primary_item_id);
+  } catch (error) {
+    console.error('[brief-status] Failed to load the bill status', error);
+    return null;
+  }
 }
 
 async function MoreBriefs({ brief }: { brief: Brief }) {
@@ -48,7 +59,7 @@ export default async function BriefPage({ params }: BriefPageProps) {
   if (!brief) notFound();
 
   return (
-    <BriefArticle brief={brief}>
+    <BriefArticle brief={brief} statusNotice={await expiredNotice(brief)}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeBriefArticleSchema(brief) }} />
       <Suspense fallback={null}><MoreBriefs brief={brief} /></Suspense>
     </BriefArticle>

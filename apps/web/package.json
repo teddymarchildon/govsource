@@ -12,6 +12,7 @@
     "test:contributions": "node --test scripts/contributions.test.mjs scripts/individual-contributions.test.mjs scripts/contribution-overview.test.mjs scripts/contribution-batch.test.mjs scripts/contribution-verification.test.mjs scripts/contribution-publication.test.mjs",
     "briefs:contributions": "node --conditions=react-server --import tsx scripts/generate-contribution-briefs.ts",
     "test:ai-chat": "node --test scripts/ai-chat-api.test.mjs",
+    "test:bills": "node --test scripts/bill-status.test.mjs",
     "test:members": "node --test scripts/member-status.test.mjs",
     "test:admin": "node --test scripts/admin-auth.test.mjs"
   },

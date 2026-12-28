@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import OpenAI from 'openai';
 import { z } from 'zod';
 import { fetchHtmlContent, processDocumentContent } from '@/utils/documentUtils';
+import { getExpiredNotice } from '@/utils/billStatus';
 import { createClient } from '@/utils/supabase/server';
 import { AI_FREE_USAGE_LIMIT, ANON_LIMIT } from '@/constants/onboarding';
 import {
@@ -177,7 +178,7 @@ async function resolveDocumentSources(
   if (params.documentType === 'bill' || params.documentType === 'law') {
     const { data: bill, error: billError } = await supabase
       .from('bill')
-      .select('id, title, law_title, congress, number, type, introduced_date, policy_area, law_enacted_date, law_number, law_type')
+      .select('id, title, law_title, congress, number, type, introduced_date, policy_area, law_enacted_date, law_number, law_type, sync_pending, sync_missing_fields')
       .eq('id', documentId)
       .maybeSingle();
 
@@ -201,8 +202,7 @@ async function resolveDocumentSources(
         .from('bill_action')
         .select('date, text, type')
         .eq('bill_id', documentId)
-        .order('date', { ascending: false, nullsFirst: false })
-        .limit(5),
+        .order('date', { ascending: false, nullsFirst: false }),
       supabase
         .from('bill_summary')
         .select('text')
@@ -237,7 +237,8 @@ async function resolveDocumentSources(
         lawNumber: bill.law_number,
         lawType: bill.law_type,
         sponsor: sponsorData?.[0]?.congressman ?? null,
-        latestActions: actionsData ?? [],
+        latestActions: (actionsData ?? []).slice(0, 5),
+        currentStatus: getExpiredNotice({ ...bill, actions: actionsData, texts: textRows }) ?? undefined,
         summary: summaryData?.[0]?.text ?? null,
         sourceVersions: textRows.map((row, idx) => ({
           label: params.presetType === 'diff'

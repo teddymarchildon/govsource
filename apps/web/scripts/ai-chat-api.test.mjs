@@ -35,6 +35,7 @@ function loadPost() {
       fetchHtmlContent: async () => '<p>Comments are due within 30 days.</p>',
       processDocumentContent: html => html,
     },
+    '@/utils/billStatus': { getExpiredNotice: () => null },
     '@/utils/supabase/server': { createClient: async () => supabase },
     '@/constants/onboarding': { AI_FREE_USAGE_LIMIT: 10, ANON_LIMIT: 10 },
   };

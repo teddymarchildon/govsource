@@ -4,10 +4,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime
 from typing import Any
 
 import html2text
 
+from bill_status import expiry_statement
 from generate_briefs_batch import congress_url
 from sync_common import error_status
 from brief_editorial import editorial_rank
@@ -98,13 +100,16 @@ def chunks(text: str) -> list[str]:
     return result
 
 
-def bill_status_text(row: dict) -> str:
+def bill_status_text(row: dict, now: datetime | None = None) -> str:
     """Readable status lines. Raw JSON invited quoting field names such as law_enacted_date."""
     lines = [f"Title: {row.get('title') or 'Not recorded'}",
              f"Introduced: {row.get('introduced_date') or 'Not recorded'}",
              f"Became law: {row.get('law_enacted_date') or 'No enactment recorded'}"]
     if row.get('law_number'):
         lines.append(f"Public law number: {row['law_number']}")
+    expired = expiry_statement(row, now)
+    if expired:
+        lines.append(f'Current status: {expired}')
     lines.append('Actions, newest first:')
     lines += [f"{str(a.get('date') or 'Undated')[:10]}: {a.get('text') or ''}".rstrip()
               for a in row.get('actions') or []] or ['No actions recorded']
