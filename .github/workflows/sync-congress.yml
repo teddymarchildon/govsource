@@ -25,7 +25,6 @@ jobs:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       CONGRESS_API_KEY: ${{ secrets.CONGRESS_API_KEY }}
-      CONGRESS_NUMBER: ${{ vars.CONGRESS_NUMBER || '119' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6

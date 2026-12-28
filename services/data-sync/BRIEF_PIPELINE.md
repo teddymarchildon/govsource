@@ -181,7 +181,7 @@ The browser cannot access these tables directly. Admin endpoints use existing se
 
 ## Recovery and publication guarantees
 
-Congress scans a frozen update-time window and saves progress after completed pages. It overlaps the next window by two hours. Failed pages retain their cursor. Full bill synchronization already retrieves actions and text, so the legacy newest-ID action refresh is unnecessary in the new workflow. `CONGRESS_NUMBER` defaults to 119 and must be updated for a new Congress.
+Congress scans a frozen update-time window and saves progress after completed pages. It overlaps the next window by two hours. Failed pages retain their cursor. Full bill synchronization already retrieves actions and text, so the legacy newest-ID action refresh is unnecessary in the new workflow. The Congress number comes from the date and changes at noon Eastern on January 3 of odd years; nothing needs updating by hand. Each Congress has its own window. The previous Congress is still scanned for 180 days, because its last bills are signed, numbered and summarized after it ends.
 
 Federal Register hourly scans remain bounded to the newest two pages per type. Daily recovery refreshes two pages of 25 documents per type, advances a persistent page cursor, and wraps to the beginning at the end. It re-fetches stored documents too, detecting corrections at unchanged storage paths; unchanged content is deduplicated before generation. Moving upstream pagination can repeat records; writes and discovery are idempotent. Recovery latency grows with source history; inspect backlog and increase the recovery cadence if required.
 

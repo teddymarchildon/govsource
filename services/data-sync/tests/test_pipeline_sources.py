@@ -3,7 +3,7 @@ import pytest
 import run_pipeline_source as runner
 import sync_bills_supabase
 import sync_federal_register_docs
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 def test_reference_recovery_respects_live_lease_and_recovers_expired_worker():
@@ -34,10 +34,10 @@ def test_congress_checkpoint_is_frozen_and_saved_per_completed_page(monkeypatch)
     monkeypatch.setattr(sync_bills_supabase,'sync_bill',lambda *args:calls.append(args[-1]))
     monkeypatch.setattr(runner,'get_json',lambda *a,**kw:pages.pop(0))
     db=DB();cp={'since':'2026-09-01T00:00:00Z','until':'2026-09-02T00:00:00Z','offset':0}
-    result=runner.congress(db,cp)
+    result=runner.congress(db,cp,datetime(2026,9,2,tzinfo=timezone.utc))
     assert calls==['one','two']
-    assert result=={'since':'2026-09-01T22:00:00Z','offset':0}
-    assert db.updates[0]['checkpoint']['offset']==1
+    assert result=={'windows':{'119':{'since':'2026-09-01T22:00:00Z','offset':0}}}
+    assert db.updates[0]['checkpoint']['windows']['119']=={'since':'2026-09-01T00:00:00Z','until':'2026-09-02T00:00:00Z','offset':1}
 
 
 def test_congress_failed_record_does_not_advance_checkpoint(monkeypatch):
@@ -78,7 +78,8 @@ def test_congress_upstream_failure_is_saved_and_later_records_continue(monkeypat
     monkeypatch.setattr(sync_bills_supabase,'sync_bill',sync)
     result=runner.congress(DB(),{})
     assert calls==['broken','good']
-    assert result['offset']==0 and result['since']
+    window=next(iter(result['windows'].values()))
+    assert window['offset']==0 and window['since']
     assert result['retry_bills']['broken']['attempts']==1
 
 
@@ -146,3 +147,72 @@ def test_courtlistener_non_timeout_errors_are_not_retried():
     with pytest.raises(requests.ConnectionError):
         send("request")
     assert len(reservations) == 1
+
+
+OPENING='2027-01-03T00:00:00Z'
+LEGACY={'since':'2027-01-03T14:00:00Z','offset':0,'retry_bills':{}}
+
+
+def congress_api(monkeypatch, listings, fail=None):
+    """Serve {congress: [page, ...]} and record each listing request and synced bill."""
+    requests,synced=[],[]
+    monkeypatch.setattr(runner,'require_env',lambda name:'test')
+    monkeypatch.setattr(sync_bills_supabase,'CongressClient',lambda key:SimpleNamespace(session=None))
+    monkeypatch.setattr(sync_bills_supabase,'sync_bill',lambda *args:synced.append(args[-1]))
+    def listing(session,url,params):
+        number=url.rsplit('/',1)[1]
+        requests.append((number,params['fromDateTime'],params['offset']))
+        if number==fail: raise RuntimeError('listing failed')
+        pages=listings.get(number) or [[]]
+        rows=pages.pop(0)
+        return {'bills':[{'url':u} for u in rows],'pagination':{'next':'more'} if pages else {}}
+    monkeypatch.setattr(runner,'get_json',listing)
+    return requests,synced
+
+
+def test_congress_stays_on_the_119th_until_noon_eastern_on_january_3(monkeypatch):
+    requests,_=congress_api(monkeypatch,{})
+    result=runner.congress(DB(),LEGACY,datetime(2027,1,3,16,59,tzinfo=timezone.utc))
+    assert requests==[('119','2027-01-03T14:00:00Z',0)] and list(result['windows'])==['119']
+
+
+def test_new_congress_starts_at_opening_day_and_the_old_one_keeps_its_place(monkeypatch):
+    requests,synced=congress_api(monkeypatch,{'120':[['hr1-120']],'119':[['signed-119']]})
+    # Even when the first run after the changeover is weeks late.
+    result=runner.congress(DB(),LEGACY,datetime(2027,1,25,tzinfo=timezone.utc))
+    assert requests==[('120',OPENING,0),('119','2027-01-03T14:00:00Z',0)]
+    assert synced==['hr1-120','signed-119']
+    assert {k:v['since'] for k,v in result['windows'].items()}=={'120':'2027-01-24T22:00:00Z','119':'2027-01-24T22:00:00Z'}
+
+
+def test_new_congress_without_bills_keeps_looking_from_opening_day(monkeypatch):
+    congress_api(monkeypatch,{})
+    result=runner.congress(DB(),LEGACY,datetime(2027,1,5,tzinfo=timezone.utc))
+    assert result['windows']['120']=={'since':OPENING,'offset':0}
+    assert result['windows']['119']['since']=='2027-01-04T22:00:00Z'
+
+
+def test_old_congress_failure_keeps_new_congress_progress(monkeypatch):
+    congress_api(monkeypatch,{'120':[['hr1-120']]},fail='119')
+    db=DB()
+    with pytest.raises(RuntimeError):runner.congress(db,LEGACY,datetime(2027,1,5,tzinfo=timezone.utc))
+    windows=db.updates[-1]['checkpoint']['windows']
+    assert windows['120']['since']=='2027-01-04T22:00:00Z' and windows['119']['since']=='2027-01-03T14:00:00Z'
+
+
+def test_busy_new_congress_cannot_starve_the_old_one_and_resumes_its_page(monkeypatch):
+    requests,_=congress_api(monkeypatch,{'120':[[f'b{i}'] for i in range(6)],'119':[['a'],['b'],['c']]})
+    now=datetime(2027,1,5,tzinfo=timezone.utc)
+    result=runner.congress(DB(),LEGACY,now)
+    assert [r[0] for r in requests]==['120']*4+['119']*2
+    assert result['windows']['120']=={'since':OPENING,'until':'2027-01-05T00:00:00Z','offset':4}
+    requests.clear()
+    runner.congress(DB(),result,now+timedelta(hours=2))
+    assert requests[0]==('120',OPENING,4) and ('119','2027-01-03T14:00:00Z',2) in requests
+
+
+def test_old_congress_is_dropped_after_its_paperwork_period(monkeypatch):
+    requests,_=congress_api(monkeypatch,{})
+    saved={'windows':{'120':{'since':'2027-07-10T00:00:00Z','offset':0},'119':{'since':'2027-07-01T00:00:00Z','offset':0}}}
+    result=runner.congress(DB(),saved,datetime(2027,7,10,2,tzinfo=timezone.utc))
+    assert [r[0] for r in requests]==['120'] and list(result['windows'])==['120']
