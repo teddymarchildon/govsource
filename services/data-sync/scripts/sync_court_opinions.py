@@ -120,6 +120,7 @@ class CourtListenerClient:
         modified_since: str,
         per_page: int,
         max_pages: Optional[int],
+        filed_since: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         return list(
             iter_next_paginated_items(
@@ -129,6 +130,7 @@ class CourtListenerClient:
                 params={
                     "docket__court": court_id,
                     "date_modified__gte": modified_since,
+                    **({"date_filed__gte": filed_since} if filed_since else {}),
                     "fields": CLUSTER_FIELDS,
                     "order_by": "date_modified,id",
                     "page_size": per_page,
@@ -146,6 +148,7 @@ class CourtListenerClient:
         modified_since: str,
         per_page: int,
         max_pages: Optional[int],
+        filed_since: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         return list(
             iter_next_paginated_items(
@@ -155,6 +158,7 @@ class CourtListenerClient:
                 params={
                     "cluster__docket__court": court_id,
                     "date_modified__gte": modified_since,
+                    **({"cluster__date_filed__gte": filed_since} if filed_since else {}),
                     "fields": OPINION_FIELDS,
                     "order_by": "date_modified,id",
                     "page_size": per_page,
@@ -219,6 +223,41 @@ def newest_source_modified(supabase: Any, table: str) -> Optional[str]:
         return None
     value = result.data[0].get("source_date_modified")
     return str(value) if value else None
+
+
+def starting_cursors(
+    supabase: Any,
+    *,
+    initial_lookback_days: int = DEFAULT_INITIAL_LOOKBACK_DAYS,
+    overlap_minutes: int = DEFAULT_OVERLAP_MINUTES,
+) -> Dict[str, str]:
+    """Derive where to start from the newest stored records."""
+    return {
+        name: incremental_start(
+            newest_source_modified(supabase, table),
+            initial_lookback_days=initial_lookback_days,
+            overlap_minutes=overlap_minutes,
+        )
+        for name, table in (("clusters", "cluster"), ("opinions", "court_opinion"))
+    }
+
+
+def next_cursor(
+    since: str, items: List[Dict[str, Any]], *, full: bool, overlap_minutes: int
+) -> str:
+    """Return where the next run should start after reading ``items``, oldest first.
+
+    A full batch means more records are waiting, so resume exactly at the last one:
+    re-reading an overlap could return the same batch forever. Once caught up, keep
+    the overlap to pick up records that CourtListener commits out of order.
+    """
+    modified = items[-1].get("date_modified") if items else None
+    if not modified:
+        return since
+    last = parse_timestamp(str(modified))
+    if not full:
+        last -= timedelta(minutes=overlap_minutes)
+    return max(last, parse_timestamp(since)).isoformat()
 
 
 def court_id_for_remote_id(supabase: Any, remote_id: str) -> str:
@@ -494,56 +533,74 @@ def sync_opinions_to_supabase(
     skip_storage: bool = False,
     initial_lookback_days: int = DEFAULT_INITIAL_LOOKBACK_DAYS,
     overlap_minutes: int = DEFAULT_OVERLAP_MINUTES,
+    cursors: Optional[Dict[str, str]] = None,
+    filed_since: Optional[str] = None,
 ) -> RunStats:
-    court_id = court_id_for_remote_id(supabase, court_remote_id)
-    cluster_since = incremental_start(
-        newest_source_modified(supabase, "cluster"),
-        initial_lookback_days=initial_lookback_days,
-        overlap_minutes=overlap_minutes,
-    )
-    opinion_since = incremental_start(
-        newest_source_modified(supabase, "court_opinion"),
-        initial_lookback_days=initial_lookback_days,
-        overlap_minutes=overlap_minutes,
-    )
-    logger.info(
-        "Fetching CourtListener updates court=%s cluster_since=%s opinion_since=%s",
-        court_remote_id, cluster_since, opinion_since,
-    )
+    """Sync one batch of clusters and opinions, oldest change first.
 
+    ``cursors`` is updated in place so the caller can save it. Without it, the start
+    is derived from stored records. ``filed_since`` limits the batch to newer cases.
+    """
+    court_id = court_id_for_remote_id(supabase, court_remote_id)
+    if cursors is None:
+        cursors = {}
+    if not cursors:
+        cursors.update(
+            starting_cursors(
+                supabase,
+                initial_lookback_days=initial_lookback_days,
+                overlap_minutes=overlap_minutes,
+            )
+        )
+    logger.info(
+        "Fetching CourtListener updates court=%s filed_since=%s cluster_since=%s opinion_since=%s",
+        court_remote_id, filed_since, cursors["clusters"], cursors["opinions"],
+    )
+    batch: Dict[str, Any] = {"per_page": per_page, "max_pages": max_pages}
+    if filed_since:
+        batch["filed_since"] = filed_since
     clusters = client.clusters(
-        court_remote_id,
-        modified_since=cluster_since,
-        per_page=per_page,
-        max_pages=max_pages,
+        court_remote_id, modified_since=cursors["clusters"], **batch
     )
     opinions = client.opinions(
-        court_remote_id,
-        modified_since=opinion_since,
-        per_page=per_page,
-        max_pages=max_pages,
+        court_remote_id, modified_since=cursors["opinions"], **batch
     )
     stats = RunStats(fetched=len(clusters) + len(opinions))
 
-    for cluster in clusters:
-        try:
-            upsert_cluster(supabase, court_id, cluster)
-        except Exception as exc:
-            stats.failed += 1
-            logger.exception("Failed to sync cluster %s: %s", cluster.get("id"), exc)
-            # Items are oldest-first. Stop so a later success cannot move the
-            # derived checkpoint past this failed record.
-            break
-    for opinion in opinions:
-        try:
-            sync_opinion(
-                supabase, client, court_id, opinion, skip_storage=skip_storage
+    def write_opinion(opinion: Dict[str, Any]) -> None:
+        sync_opinion(supabase, client, court_id, opinion, skip_storage=skip_storage)
+        stats.written += 1
+
+    stalled: List[str] = []
+    for name, items, write in (
+        ("clusters", clusters, lambda item: upsert_cluster(supabase, court_id, item)),
+        ("opinions", opinions, write_opinion),
+    ):
+        full = max_pages is not None and len(items) >= per_page * max_pages
+        since = cursors[name]
+        for index, item in enumerate(items):
+            try:
+                write(item)
+            except Exception as exc:
+                stats.failed += 1
+                logger.exception("Failed to sync %s %s: %s", name, item.get("id"), exc)
+                # Items are oldest-first. Stop at the failed record so the next run
+                # retries it instead of moving past it.
+                cursors[name] = next_cursor(
+                    since, items[: index + 1], full=True, overlap_minutes=overlap_minutes
+                )
+                break
+        else:
+            cursors[name] = next_cursor(
+                since, items, full=full, overlap_minutes=overlap_minutes
             )
-            stats.written += 1
-        except Exception as exc:
-            stats.failed += 1
-            logger.exception("Failed to sync opinion %s: %s", opinion.get("id"), exc)
-            break
+            if full and parse_timestamp(cursors[name]) <= parse_timestamp(since):
+                stalled.append(name)
+    if stalled:
+        raise UpstreamAPIError(
+            f"CourtListener sync did not advance past {', '.join(stalled)}: "
+            "a full batch shares one modification time"
+        )
     return stats
 
 

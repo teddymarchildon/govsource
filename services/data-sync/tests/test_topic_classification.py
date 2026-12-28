@@ -454,3 +454,20 @@ def test_exhausted_credit_stops_the_batch_but_rate_limits_retry(
     )
     assert (session.count, stats.failed, len(sleeps)) == (calls, failed, pauses)
     assert ("check OpenAI credit" in caplog.text) == (calls == 1)
+
+
+def test_court_case_without_opinion_text_is_skipped_without_a_call(monkeypatch):
+    class OpenAI:
+        def classify(self, **_kwargs):
+            raise AssertionError("must not classify from the case name alone")
+
+    monkeypatch.setattr(classify_topics, "source_excerpt", lambda *a, **k: "")
+    stats = classify_topics.classify_candidates(
+        None,
+        OpenAI(),
+        [classify_topics.Candidate("cluster", 1, "2026-12-27", {"case_name": "A v. B", "opinions": []})],
+        TOPICS,
+        max_source_chars=100,
+        write=True,
+    )
+    assert (stats.skipped, stats.failed, stats.written) == (1, 0, 0)
