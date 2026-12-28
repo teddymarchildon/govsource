@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { Cluster, CourtOpinion, Judge } from '@/types/types';
+import { selectMainOpinion } from '@/utils/courtOpinions';
 
 type MobileWorkspace = 'opinions' | 'assistant';
 
@@ -95,9 +96,7 @@ export default function SupremeCourtCaseClient({ cluster }: { cluster: Cluster }
   const isMobile = useSyncExternalStore(subscribeToMobileBreakpoint, getMobileSnapshot, getServerMobileSnapshot);
   const sortedOpinions = useMemo(() => sortOpinions(cluster.opinions || []), [cluster.opinions]);
   const chatOpinion = useMemo(
-    () => [...sortedOpinions]
-      .filter((opinion) => opinion.html_file_path)
-      .sort((a, b) => new Date(b.date || '').getTime() - new Date(a.date || '').getTime())[0],
+    () => selectMainOpinion(sortedOpinions),
     [sortedOpinions],
   );
   const [activeOpinionId, setActiveOpinionId] = useState(sortedOpinions[0]?.id || '');
@@ -198,7 +197,7 @@ export default function SupremeCourtCaseClient({ cluster }: { cluster: Cluster }
                         </div>
                       ) : null}
                     </div>
-                    {opinion.date ? <time dateTime={opinion.date} className="shrink-0 text-xs font-medium text-muted-foreground">Filed {formatCourtDate(opinion.date)}</time> : null}
+                    {opinion.date ? <time dateTime={opinion.date} className="shrink-0 text-xs font-medium text-muted-foreground">Decided {formatCourtDate(opinion.date)}</time> : null}
                   </div>
 
                   <div className="min-h-0 flex-1 bg-white">
@@ -257,7 +256,7 @@ export default function SupremeCourtCaseClient({ cluster }: { cluster: Cluster }
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             {cluster.court?.full_name ? <Badge variant="outline">{cluster.court.full_name}</Badge> : null}
-            {cluster.date_filed ? <><span aria-hidden="true">·</span><span>Filed {formatCourtDate(cluster.date_filed)}</span></> : null}
+            {cluster.date_filed ? <><span aria-hidden="true">·</span><span>Decided {formatCourtDate(cluster.date_filed)}</span></> : null}
             <span aria-hidden="true">·</span>
             <span>{sortedOpinions.length} opinion{sortedOpinions.length === 1 ? '' : 's'}</span>
           </div>

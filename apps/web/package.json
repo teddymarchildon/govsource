@@ -13,6 +13,7 @@
     "briefs:contributions": "node --conditions=react-server --import tsx scripts/generate-contribution-briefs.ts",
     "test:ai-chat": "node --test scripts/ai-chat-api.test.mjs",
     "test:bills": "node --test scripts/bill-status.test.mjs",
+    "test:courts": "node --test scripts/court-cases.test.mjs",
     "test:members": "node --test scripts/member-status.test.mjs",
     "test:judges": "node --test scripts/judge-profile.test.mjs",
     "test:admin": "node --test scripts/admin-auth.test.mjs"
