@@ -7,7 +7,9 @@ receive the history of H.R. 6026 of the 118th, or no history when no such bill e
 
 This is a dry run unless --write is given. An action is removed only when it is dated
 outside the bill's own Congress, is absent from the bill's official history, and is
-present in the official history of the same-numbered bill it came from.
+present in the official history of the same-numbered bill it came from. Congress.gov
+sometimes rewords an action later, so once a bill has actions traced to another
+Congress, its other actions from that Congress are removed too.
 """
 
 from __future__ import annotations
@@ -62,6 +64,17 @@ def source_congresses(day: str) -> List[int]:
     return [congress, congress - 1] if late else [congress]
 
 
+def reworded_origin(day: str, congress: int, traced: Set[int]) -> Any:
+    """The already-traced Congress this unmatched action must come from, if any."""
+    ended = congress_start(congress + 1)
+    if not outside_congress(day, congress) or (
+        # The bill's own late signing could be reworded too.
+        ended <= date.fromisoformat(day) < ended + timedelta(days=LATE_ACTION_DAYS)
+    ):
+        return None
+    return next((c for c in source_congresses(day) if c in traced), None)
+
+
 def plan_repair(
     bill: Dict[str, Any], stored: List[Dict[str, Any]], history: Any
 ) -> Dict[str, Any]:
@@ -88,9 +101,16 @@ def plan_repair(
                 None,
             )
         (wrong if origin else unexplained).append({**action, "from_congress": origin})
+    traced = {a["from_congress"] for a in wrong}
+    for action in list(unexplained):
+        origin = reworded_origin(action_key(action)[0], congress, traced)
+        if origin:
+            unexplained.remove(action)
+            wrong.append({**action, "from_congress": origin, "reworded": True})
     have = {action_key(a) for a in stored}
     return {
         "bill": bill,
+        "stored": stored,
         "official": official,
         "wrong": wrong,
         "unexplained": unexplained,
@@ -237,7 +257,13 @@ def main() -> int:
     parser.add_argument(
         "--write", action="store_true", help="Write the repair (default: dry run)"
     )
+    parser.add_argument(
+        "--backup",
+        help="Required with --write: file to append each bill's current actions to first",
+    )
     args = parser.parse_args()
+    if args.write and not args.backup:
+        parser.error("--write requires --backup")
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
     # Each request URL is otherwise logged once per bill.
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -260,6 +286,12 @@ def main() -> int:
     bills = bills[: args.limit]
     histories = Histories(session)
     local = threading.local()
+    backup_lock = threading.Lock()
+
+    def back_up(plan: Dict[str, Any]) -> None:
+        line = {"bill_id": plan["bill"]["id"], "actions": plan["stored"]}
+        with backup_lock, open(args.backup, "a") as handle:
+            handle.write(json.dumps(line) + "\n")
 
     def check(bill: Dict[str, Any]) -> Dict[str, Any]:
         # Supabase clients are not documented as thread-safe, so each worker has its own.
@@ -283,6 +315,7 @@ def main() -> int:
                 unexplained_actions=plan["unexplained"],
             )
             if args.write and (plan["wrong"] or (bill["empty"] and plan["missing"])):
+                back_up(plan)
                 apply_repair(local.db, plan)
                 result["repaired"] = True
         except Exception as exc:
