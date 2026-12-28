@@ -14,6 +14,7 @@ import {
   type FilterChip,
 } from "@/components/listing/FilterToolbar";
 import { FilterPopover } from "@/components/listing/FilterPopover";
+import { parseCalendarDate, toCalendarDateString } from "@/utils/calendarDate";
 
 interface ExecutiveOrdersClientProps {
   initialOrders: AgencyDocument[];
@@ -36,10 +37,10 @@ export default function ExecutiveOrdersClient({
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState(currentSearchQuery);
   const [startDate, setStartDate] = useState<Date | undefined>(
-    currentStartDate ? new Date(currentStartDate) : undefined,
+    parseCalendarDate(currentStartDate),
   );
   const [endDate, setEndDate] = useState<Date | undefined>(
-    currentEndDate ? new Date(currentEndDate) : undefined,
+    parseCalendarDate(currentEndDate),
   );
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(currentSortOrder === 'asc' ? 'asc' : 'desc');
   const [initialLoadComplete, _setInitialLoadComplete] = useState(true); // Already loaded from server
@@ -83,11 +84,11 @@ export default function ExecutiveOrdersClient({
 
       // Apply date range filter if provided
       if (startDate) {
-        query = query.gte('publication_date', startDate.toISOString().split('T')[0]);
+        query = query.gte('publication_date', toCalendarDateString(startDate));
       }
 
       if (endDate) {
-        query = query.lte('publication_date', endDate.toISOString().split('T')[0]);
+        query = query.lte('publication_date', toCalendarDateString(endDate));
       }
 
       const { data, error } = await query;
@@ -133,8 +134,8 @@ export default function ExecutiveOrdersClient({
       const params = new URLSearchParams();
 
       if (searchQuery) params.set('q', searchQuery);
-      if (startDate) params.set('start_date', startDate.toISOString().split('T')[0]);
-      if (endDate) params.set('end_date', endDate.toISOString().split('T')[0]);
+      if (startDate) params.set('start_date', toCalendarDateString(startDate));
+      if (endDate) params.set('end_date', toCalendarDateString(endDate));
       if (sortOrder !== 'desc') params.set('sort_order', sortOrder);
       if (selectedPresident) params.set('president', selectedPresident);
 
