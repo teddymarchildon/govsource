@@ -8,11 +8,12 @@ import hashlib
 import logging
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 import html2text
 from dotenv import load_dotenv
+from refresh_member_roster import current_congress
 from sync_common import (
     RunStats,
     UpstreamAPIError,
@@ -392,7 +393,12 @@ def sync_bill_by_reference(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--congress", type=int, default=119)
+    parser.add_argument(
+        "--congress",
+        type=int,
+        default=current_congress(datetime.now(timezone.utc)),
+        help="Congress number (default: the one now sitting)",
+    )
     parser.add_argument(
         "--limit", type=int, default=20, help="Bills to sync; -1 for all"
     )

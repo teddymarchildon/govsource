@@ -18,6 +18,11 @@ from sync_common import create_supabase_client, get_json, require_env, UpstreamA
 log = logging.getLogger(__name__)
 SCRIPTS = Path(__file__).resolve().parent
 RECENT_CASE_DAYS = 90
+# Bills passed in a Congress's last days are signed, numbered and summarized after it ends.
+PREVIOUS_CONGRESS_DAYS = 180
+CONGRESS_PAGES = 4
+PREVIOUS_CONGRESS_PAGES = 2
+API_TIME = '%Y-%m-%dT%H:%M:%SZ'
 
 
 def reference_due(row, now=None):
@@ -28,13 +33,28 @@ def reference_due(row, now=None):
     return row['status'] != 'success' or not stamp or now-datetime.fromisoformat(stamp.replace('Z','+00:00')) >= timedelta(days=7)
 
 
-def congress(db, checkpoint):
+def congress_windows(checkpoint, now):
+    """Return the Congresses to sync, current first, each with its saved update window."""
+    from refresh_member_roster import congress_start, current_congress
+    saved = checkpoint.get('windows')
+    if saved is None:
+        # Checkpoints saved before windows were kept per Congress all belong to the 119th.
+        saved = {'119': {k:checkpoint[k] for k in ('since','until','offset') if k in checkpoint}} if checkpoint.get('since') else {}
+    current = current_congress(now)
+    opening = congress_start(current).strftime('%Y-%m-%dT00:00:00Z')
+    recent = (now-timedelta(days=7)).strftime(API_TIME)
+    # After a changeover, start at opening day however late the first run is.
+    windows = {str(current): saved.get(str(current)) or {'since':opening if saved else recent}}
+    if now.date() < congress_start(current)+timedelta(days=PREVIOUS_CONGRESS_DAYS):
+        windows[str(current-1)] = saved.get(str(current-1)) or {'since':recent}
+    return windows, opening
+
+
+def congress(db, checkpoint, now=None):
     from sync_bills_supabase import CongressClient, sync_bill, BASE_URL
     client = CongressClient(require_env('CONGRESS_API_KEY'))
-    now = datetime.now(timezone.utc)
-    start = checkpoint.get('since') or (now-timedelta(days=7)).strftime('%Y-%m-%dT%H:%M:%SZ')
-    until = checkpoint.get('until') or now.strftime('%Y-%m-%dT%H:%M:%SZ')
-    offset = int(checkpoint.get('offset',0))
+    now = now or datetime.now(timezone.utc)
+    windows, opening = congress_windows(checkpoint, now)
     retries = dict(checkpoint.get('retry_bills') or {})
     def sync_one(url):
         try:
@@ -59,23 +79,38 @@ def congress(db, checkpoint):
                  key=lambda url: retries[url]['next_attempt_at'])[:20]
     for url in due:
         sync_one(url)
-    # Freeze the update window across pages/runs. Advance only after each complete page.
-    for _ in range(4):
-        body = get_json(client.session,f'{BASE_URL}/bill/{os.getenv("CONGRESS_NUMBER","119")}',
-            params={'format':'json','sort':'updateDate+asc','fromDateTime':start,'toDateTime':until,'offset':offset,'limit':50})
-        rows = body.get('bills')
-        if not isinstance(rows,list):
-            raise UpstreamAPIError('Congress listing omitted bills')
-        for row in rows:
-            sync_one(row['url'])
-        offset += len(rows)
-        if not body.get('pagination',{}).get('next'):
-            since = (datetime.fromisoformat(until.replace('Z','+00:00'))-timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M:%SZ')
-            return {'since':since,'offset':0,**({'retry_bills':retries} if retries else {})}
-        # Persist within a run so a later page failure cannot erase earlier progress.
-        checkpoint.update({'since':start,'until':until,'offset':offset,'retry_bills':dict(retries)})
-        db.table('brief_source_run').update({'checkpoint':checkpoint}).eq('source','congress').execute()
-    return {'since':start,'until':until,'offset':offset,'retry_bills':retries}
+    def state():
+        return {'windows':{k:dict(v) for k,v in windows.items()},**({'retry_bills':dict(retries)} if retries else {})}
+
+    def save():
+        # Persist within a run so a later failure cannot erase earlier progress.
+        db.table('brief_source_run').update({'checkpoint':state()}).eq('source','congress').execute()
+
+    # Freeze each update window across pages/runs. Advance only after each complete page.
+    for position, number in enumerate(windows):
+        start = windows[number]['since']
+        until = windows[number].get('until') or now.strftime(API_TIME)
+        offset = int(windows[number].get('offset',0))
+        for _ in range(PREVIOUS_CONGRESS_PAGES if position else CONGRESS_PAGES):
+            body = get_json(client.session,f'{BASE_URL}/bill/{number}',
+                params={'format':'json','sort':'updateDate+asc','fromDateTime':start,'toDateTime':until,'offset':offset,'limit':50})
+            rows = body.get('bills')
+            if not isinstance(rows,list):
+                raise UpstreamAPIError('Congress listing omitted bills')
+            for row in rows:
+                sync_one(row['url'])
+            offset += len(rows)
+            if not body.get('pagination',{}).get('next'):
+                since = (datetime.fromisoformat(until.replace('Z','+00:00'))-timedelta(hours=2)).strftime(API_TIME)
+                # Keep looking from opening day until a new Congress lists its first bills.
+                if start == opening and not offset:
+                    since = start
+                windows[number] = {'since':since,'offset':0}
+                save()
+                break
+            windows[number] = {'since':start,'until':until,'offset':offset}
+            save()
+    return state()
 
 
 def federal_register(db, checkpoint, recovery=False, document_numbers=None):
