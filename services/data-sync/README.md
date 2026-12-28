@@ -64,6 +64,17 @@ daily window:
 python scripts/sync_bills_supabase.py --bill HR-6644 --bill HR-6633
 ```
 
+Before August 2026 the bill sync could store the actions of a same-numbered bill
+from another Congress, or none. `repair_bill_actions.py` finds those bills,
+removes only actions proven to belong to the other bill, and restores the
+official history. It is a dry run unless `--write` is supplied, and it does not
+queue bills from past Congresses for Briefs. A full run takes about an hour.
+
+```bash
+python scripts/repair_bill_actions.py --congress 119 --report repair.json
+python scripts/repair_bill_actions.py --congress 119 --write
+```
+
 Brief manifests are validated and resolved without writes by default. Pass
 `--write` only after the dry run succeeds; imported Briefs are forced to
 `review` status and remain hidden from public readers until an editor publishes
