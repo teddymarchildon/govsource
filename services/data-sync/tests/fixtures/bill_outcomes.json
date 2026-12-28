@@ -494,5 +494,66 @@
       ],
       "texts": []
     }
+  },
+  {
+    "name": "history belongs only to a later Congress's bill with the same number",
+    "outcome": "unknown",
+    "bill": {
+      "congress": 119,
+      "type": "HR",
+      "actions": [
+        {
+          "date": "2027-02-10",
+          "text": "Introduced in House"
+        },
+        {
+          "date": "2027-05-04",
+          "text": "Became Public Law No: 120-9."
+        }
+      ],
+      "texts": []
+    }
+  },
+  {
+    "name": "later Congress's passage does not count",
+    "outcome": "expired",
+    "bill": {
+      "congress": 119,
+      "type": "HR",
+      "actions": [
+        {
+          "date": "2025-03-01",
+          "text": "Introduced in House"
+        },
+        {
+          "date": "2027-01-20",
+          "text": "Passed/agreed to in House: On passage Passed by voice vote."
+        },
+        {
+          "date": "2027-02-01",
+          "text": "Passed/agreed to in Senate: Passed Senate without amendment by Unanimous Consent."
+        }
+      ],
+      "texts": []
+    }
+  },
+  {
+    "name": "signed days after its Congress ended",
+    "outcome": "law",
+    "bill": {
+      "congress": 119,
+      "type": "HR",
+      "actions": [
+        {
+          "date": "2026-12-20",
+          "text": "Presented to President."
+        },
+        {
+          "date": "2027-01-05",
+          "text": "Became Public Law No: 119-300."
+        }
+      ],
+      "texts": []
+    }
   }
 ]

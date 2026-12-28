@@ -17,6 +17,9 @@ export interface BillStatusInput {
   texts?: Array<{ type?: string | null }> | null;
 }
 
+// A bill cleared in the last days can be presented and signed weeks after its Congress ends.
+const SIGNING_WINDOW_MS = 45 * 24 * 60 * 60 * 1000;
+
 type Chamber = 'house' | 'senate';
 
 const BECAME_LAW = /^(became (public|private) law|signed by president)/i;
@@ -49,6 +52,20 @@ export function ordinal(value: number): string {
   return `${value}${suffix}`;
 }
 
+/**
+ * Some records carry actions of another Congress's bill with the same number.
+ * After a Congress ends, only the President can still act on its bills.
+ */
+function isOwnAction(action: { text?: string | null; date?: string | null }, congress: number): boolean {
+  const day = (action.date ?? '').slice(0, 10);
+  const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+  const ended = congressEnd(congress);
+  if (!day || (day >= isoDay(congressEnd(congress - 1)) && day < isoDay(ended))) return true;
+  const text = (action.text ?? '').trim();
+  return day >= isoDay(ended) && day < isoDay(new Date(ended.getTime() + SIGNING_WINDOW_MS))
+    && [BECAME_LAW, VETOED, SENT_TO_PRESIDENT].some((pattern) => pattern.test(text));
+}
+
 /** Both chambers approved the same text. */
 function cleared(origin: string, actions: string[], versions: string[]): boolean {
   if (versions.some((version) => ENROLLED_TEXT.test(version)) || actions.some((action) => SENT_TO_PRESIDENT.test(action))) return true;
@@ -66,9 +83,8 @@ function cleared(origin: string, actions: string[], versions: string[]): boolean
 
 export function getBillOutcome(bill: BillStatusInput, now = new Date()): BillOutcome {
   if (!bill.congress || now < congressEnd(bill.congress)) return 'open';
-  // Some records carry actions of an earlier Congress's bill with the same number.
-  const began = congressEnd(bill.congress - 1).toISOString().slice(0, 10);
-  const actions = (bill.actions ?? []).filter((action) => (action.date ?? began) >= began).map((action) => (action.text ?? '').trim());
+  const { congress } = bill;
+  const actions = (bill.actions ?? []).filter((action) => isOwnAction(action, congress)).map((action) => (action.text ?? '').trim());
   const versions = (bill.texts ?? []).map((text) => (text.type ?? '').trim());
   const kind = (bill.type ?? '').toUpperCase();
 
