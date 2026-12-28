@@ -49,6 +49,20 @@ def _texts(rows: Any, key: str) -> List[str]:
     return [str(row.get(key) or "").strip() for row in rows or []]
 
 
+def _own_action(action: Dict[str, Any], congress: int) -> bool:
+    """Some records carry actions of another Congress's bill with the same number.
+
+    After a Congress ends, only the President can still act on its bills.
+    """
+    day = str(action.get("date") or "")[:10]
+    ended = congress_start(congress + 1)
+    if not day or congress_start(congress).isoformat() <= day < ended.isoformat():
+        return True
+    text = str(action.get("text") or "").strip()
+    return ended.isoformat() <= day < (ended + SIGNING_WINDOW).isoformat() and any(
+        pattern.match(text) for pattern in (BECAME_LAW, VETOED, SENT_TO_PRESIDENT))
+
+
 def _cleared(origin: str, actions: List[str], versions: List[str]) -> bool:
     """Both chambers approved the same text."""
     if any(ENROLLED_TEXT.match(v) for v in versions) or any(SENT_TO_PRESIDENT.match(a) for a in actions):
@@ -69,9 +83,7 @@ def bill_outcome(row: Dict[str, Any], now: Optional[datetime] = None) -> str:
     congress = int(row.get("congress") or 0)
     if not congress or congress >= current_congress(now or datetime.now(timezone.utc)):
         return "open"
-    # Some records carry actions of an earlier Congress's bill with the same number.
-    began = congress_start(congress).isoformat()
-    actions = _texts([a for a in row.get("actions") or [] if str(a.get("date") or began) >= began], "text")
+    actions = _texts([a for a in row.get("actions") or [] if _own_action(a, congress)], "text")
     versions = _texts(row.get("texts"), "type")
     kind = str(row.get("type") or "").upper()
     if row.get("law_enacted_date") or row.get("law_number") or any(BECAME_LAW.match(a) for a in actions):
