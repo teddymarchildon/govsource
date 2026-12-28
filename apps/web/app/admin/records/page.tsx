@@ -152,7 +152,7 @@ async function fetchRecentClusters(supabase: Awaited<ReturnType<typeof createCli
         labels.push(cluster.slug);
       }
       if (cluster.date_filed) {
-        labels.push(`Filed ${cluster.date_filed}`);
+        labels.push(`Decided ${cluster.date_filed}`);
       }
 
       return {

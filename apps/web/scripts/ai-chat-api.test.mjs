@@ -14,15 +14,29 @@ const source = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } },
 ).outputText;
 
+const loadUtil = name => {
+  const loaded = { exports: {} };
+  const code = ts.transpileModule(readFileSync(new URL(`../utils/${name}.ts`, import.meta.url), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  new Function('module', 'exports', code)(loaded, loaded.exports);
+  return loaded.exports;
+};
+
 const rows = {
+  cluster: { id: 9, case_name: 'Test v. Case', date_filed: '2026-06-29' },
+  court_opinion: [
+    { id: 1, type: '040dissent', date: '2026-06-29', html_file_path: 'dissent.html' },
+    { id: 2, type: '010combined', date: '2026-06-29', html_file_path: 'combined.html' },
+  ],
   agency_document: { id: 7, title: 'Test Rule', type: 'Rule', subtype: null, html_file_path: 'rule.html' },
   agency_agencydocument: [],
 };
+let fetchedPaths = [];
 const supabase = {
   auth: { getUser: async () => ({ data: { user: null } }) },
   from(table) {
     const result = { data: rows[table], error: null };
-    const query = { select: () => query, eq: () => query, limit: async () => result, maybeSingle: async () => result };
+    const query = { select: () => query, eq: () => query, limit: async () => result, maybeSingle: async () => result, then: (resolve) => resolve(result) };
     return query;
   },
 };
@@ -32,10 +46,11 @@ function loadPost() {
     'next/headers': { cookies: async () => ({ get: () => undefined }) },
     'next/server': require('next/server'),
     '@/utils/documentUtils': {
-      fetchHtmlContent: async () => '<p>Comments are due within 30 days.</p>',
+      fetchHtmlContent: async (_bucket, path) => { fetchedPaths.push(path); return '<p>Comments are due within 30 days.</p>'; },
       processDocumentContent: html => html,
     },
     '@/utils/billStatus': { getExpiredNotice: () => null },
+    '@/utils/courtOpinions': loadUtil('courtOpinions'),
     '@/utils/supabase/server': { createClient: async () => supabase },
     '@/constants/onboarding': { AI_FREE_USAGE_LIMIT: 10, ANON_LIMIT: 10 },
   };
@@ -85,13 +100,13 @@ globalThis.fetch = async (input, init) => {
     : sse('resp_2', [reasoning('rs_2'), message]);
 };
 
-async function runChat() {
+async function runChat(document = { documentId: 7, documentType: 'agencyDocument' }) {
   requests = [];
+  fetchedPaths = [];
   const response = await loadPost()(new Request('http://localhost/api/ai/chat', {
     method: 'POST',
     body: JSON.stringify({
-      documentId: 7,
-      documentType: 'agencyDocument',
+      ...document,
       messages: [
         { role: 'user', content: 'Hello' },
         { role: 'assistant', content: 'Hi.' },
@@ -140,4 +155,9 @@ test('OPENAI_CHAT_MODEL overrides the model, and blank falls back', async t => {
     const { requests } = await runChat();
     assert.equal(requests[0].model, expected);
   }
+});
+
+test('court chat reads the main opinion when every opinion shares a date', async () => {
+  await runChat({ documentId: 9, documentType: 'opinion' });
+  assert.deepEqual([...new Set(fetchedPaths)], ['combined.html']);
 });

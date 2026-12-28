@@ -34,7 +34,7 @@ export default function JudgeDetailClient({ judge, opinions }: { judge: Judge; o
 
       <section className="mt-8">
         <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div><h2 className="text-2xl font-bold">Authored opinions</h2><p className="mt-1 text-sm text-muted-foreground">The latest opinions in the record, ordered by filing date.</p></div>
+          <div><h2 className="text-2xl font-bold">Authored opinions</h2><p className="mt-1 text-sm text-muted-foreground">The latest opinions in the record, ordered by decision date.</p></div>
           {opinions.length ? <Badge variant="secondary">Latest {opinions.length}</Badge> : null}
         </div>
 

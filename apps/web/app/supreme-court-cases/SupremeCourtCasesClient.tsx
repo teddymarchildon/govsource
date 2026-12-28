@@ -14,6 +14,7 @@ import {
 } from "@/components/listing/FilterToolbar";
 import { FilterPopover } from "@/components/listing/FilterPopover";
 import { getSupremeCourtCasesPage } from '@/services/judiciary';
+import { parseCalendarDate, toCalendarDateString } from '@/utils/calendarDate';
 
 type SupremeCourtCasesClientProps = {
   initialClusters: Cluster[];
@@ -40,10 +41,10 @@ export default function SupremeCourtCasesClient({ initialClusters, judges }: Sup
     judges.find((judge) => String(judge.id) === currentJudgeId) ?? null,
   );
   const [startDate, setStartDate] = useState<Date | undefined>(
-    currentStartDate ? new Date(currentStartDate) : undefined,
+    parseCalendarDate(currentStartDate),
   );
   const [endDate, setEndDate] = useState<Date | undefined>(
-    currentEndDate ? new Date(currentEndDate) : undefined,
+    parseCalendarDate(currentEndDate),
   );
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>(currentSortOrder === 'asc' ? 'asc' : 'desc');
   const [initialLoadComplete, setInitialLoadComplete] = useState(true);
@@ -58,8 +59,8 @@ export default function SupremeCourtCasesClient({ initialClusters, judges }: Sup
       const data = await getSupremeCourtCasesPage({
         search: searchQuery || undefined,
         judgeId: judgeId || undefined,
-        startDate: startDate?.toISOString().split('T')[0],
-        endDate: endDate?.toISOString().split('T')[0],
+        startDate: startDate && toCalendarDateString(startDate),
+        endDate: endDate && toCalendarDateString(endDate),
         sortOrder,
       }, page);
 
@@ -100,8 +101,8 @@ export default function SupremeCourtCasesClient({ initialClusters, judges }: Sup
     const params = new URLSearchParams();
     if (searchQuery) params.set('search', searchQuery);
     if (judgeId) params.set('judge_id', judgeId);
-    if (startDate) params.set('start_date', startDate.toISOString().split('T')[0]);
-    if (endDate) params.set('end_date', endDate.toISOString().split('T')[0]);
+    if (startDate) params.set('start_date', toCalendarDateString(startDate));
+    if (endDate) params.set('end_date', toCalendarDateString(endDate));
     if (sortOrder !== 'desc') params.set('sort_order', sortOrder);
 
     const queryString = params.toString();
@@ -223,7 +224,7 @@ export default function SupremeCourtCasesClient({ initialClusters, judges }: Sup
           </div>
           <div className="space-y-2">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Date filed
+              Date decided
             </p>
             <div className="grid grid-cols-2 gap-2">
               <DatePicker

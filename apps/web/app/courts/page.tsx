@@ -32,7 +32,7 @@ export default async function CourtsPage() {
         </div>
       )}
       browseLinks={[
-        { href: '/supreme-court-cases', label: 'Supreme Court cases', description: 'Search cases, opinions, filing dates, and authoring justices.' },
+        { href: '/supreme-court-cases', label: 'Supreme Court cases', description: 'Search cases, opinions, decision dates, and authoring justices.' },
         { href: '/judges', label: 'Justices and judges', description: 'Browse the judicial directory and authored opinions.' },
       ]}
     />

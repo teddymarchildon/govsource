@@ -4,6 +4,7 @@ import OpenAI from 'openai';
 import { z } from 'zod';
 import { fetchHtmlContent, processDocumentContent } from '@/utils/documentUtils';
 import { getExpiredNotice } from '@/utils/billStatus';
+import { selectMainOpinion } from '@/utils/courtOpinions';
 import { createClient } from '@/utils/supabase/server';
 import { AI_FREE_USAGE_LIMIT, ANON_LIMIT } from '@/constants/onboarding';
 import {
@@ -306,33 +307,31 @@ async function resolveDocumentSources(
 
   const { data: opinions, error: opinionsError } = await supabase
     .from('court_opinion')
-    .select('html_file_path, date, type')
-    .eq('cluster_id', documentId)
-    .not('html_file_path', 'is', null)
-    .order('date', { ascending: false, nullsFirst: false })
-    .limit(1);
+    .select('id, html_file_path, date, type')
+    .eq('cluster_id', documentId);
 
   if (opinionsError) throw opinionsError;
-  if (!opinions?.length) throw new RouteResponseError('No document content available', 404);
+  const opinion = selectMainOpinion(opinions ?? []);
+  if (!opinion) throw new RouteResponseError('No document content available', 404);
 
   return {
     title: cluster.case_name || params.documentTitle || 'Untitled opinion',
     sources: [{
-      label: opinions[0].type ? `${opinions[0].type} opinion` : 'Opinion',
+      label: opinion.type ? `${opinion.type} opinion` : 'Opinion',
       bucket: STORAGE_BUCKETS.opinion,
-      htmlFilePath: opinions[0].html_file_path,
+      htmlFilePath: opinion.html_file_path,
     }],
     metadata: {
       id: cluster.id,
       documentType: params.documentType,
       caseName: cluster.case_name,
       caseNameShort: cluster.case_name_short,
-      dateFiled: cluster.date_filed,
+      dateDecided: cluster.date_filed,
       judges: cluster.judges,
       court: cluster.court,
       opinion: {
-        type: opinions[0].type,
-        date: opinions[0].date,
+        type: opinion.type,
+        date: opinion.date,
       },
     },
   };

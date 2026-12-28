@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Supreme Court Cases',
-  description: 'Browse Supreme Court cases, opinions, filing dates, and authoring justices.',
+  description: 'Browse Supreme Court cases, opinions, decision dates, and authoring justices.',
 };
 
 type CasesPageProps = {
