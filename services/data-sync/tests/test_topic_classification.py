@@ -406,3 +406,51 @@ def test_rejected_model_or_key_stops_the_batch(monkeypatch, status, calls):
         write=True,
     )
     assert session.count == stats.failed == calls
+
+
+@pytest.mark.parametrize(
+    "error,calls,failed,pauses",
+    [
+        ({"code": "credit_balance_exhausted", "type": "insufficient_quota"}, 1, 1, 0),
+        ({"code": "project_spend_limit_exceeded", "type": "requests"}, 1, 1, 0),
+        # A temporary rate limit still retries, and still moves on to the next record.
+        ({"code": "rate_limit_exceeded", "type": "rate_limit_error"}, 6, 3, 3),
+        (None, 6, 3, 3),
+    ],
+)
+def test_exhausted_credit_stops_the_batch_but_rate_limits_retry(
+    monkeypatch, caplog, error, calls, failed, pauses
+):
+    class Response:
+        ok = False
+        status_code = 429
+        headers = {}
+        text = "rejected"
+
+        def json(self):
+            if error is None:
+                raise ValueError("not JSON")
+            return {"error": error}
+
+    class Session:
+        count = 0
+
+        def post(self, url, **kwargs):
+            self.count += 1
+            return Response()
+
+    session = Session()
+    sleeps = []
+    monkeypatch.setattr(classify_topics.time, "sleep", sleeps.append)
+    monkeypatch.setattr(classify_topics, "classification_input", lambda *a, **k: {"title": "Rule"})
+    candidates = [classify_topics.Candidate("agency_document", i, "2026-12-27", {}) for i in range(3)]
+    stats = classify_topics.classify_candidates(
+        None,
+        classify_topics.OpenAIResponsesClient("secret", "gpt-6-luna", session=session, max_attempts=2),
+        candidates,
+        [{"slug": "health", "name": "Health", "description": "Health"}],
+        max_source_chars=100,
+        write=True,
+    )
+    assert (session.count, stats.failed, len(sleeps)) == (calls, failed, pauses)
+    assert ("check OpenAI credit" in caplog.text) == (calls == 1)

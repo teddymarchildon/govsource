@@ -18,6 +18,7 @@ import html2text
 import requests
 from dotenv import load_dotenv
 
+from brief_ai import rejection_diagnostics
 from sync_common import (
     ConfigurationError,
     RunStats,
@@ -46,6 +47,10 @@ class ClassificationError(RuntimeError):
 
 class ProviderConfigurationError(ClassificationError):
     """The key or model is rejected, so every remaining record would fail too."""
+
+
+class ProviderQuotaError(ClassificationError):
+    """The account is out of credit or over its spend limit; waiting will not help."""
 
 
 @dataclass(frozen=True)
@@ -352,6 +357,14 @@ def validate_classification(
     return assignments
 
 
+def quota_exhausted(response: requests.Response) -> bool:
+    """Tell exhausted credit, also sent as a 429, from a temporary rate limit."""
+    return (
+        response.status_code == 429
+        and rejection_diagnostics(response, "topics", None)["category"] == "quota"
+    )
+
+
 class OpenAIResponsesClient:
     def __init__(
         self,
@@ -432,7 +445,7 @@ class OpenAIResponsesClient:
                 continue
             if response.status_code not in RETRYABLE_STATUS_CODES:
                 break
-            if attempt == self.max_attempts:
+            if attempt == self.max_attempts or quota_exhausted(response):
                 break
             retry_after = response.headers.get("retry-after")
             try:
@@ -448,6 +461,8 @@ class OpenAIResponsesClient:
             error_type = (
                 ProviderConfigurationError
                 if response.status_code in (401, 403, 404)
+                else ProviderQuotaError
+                if quota_exhausted(response)
                 else ClassificationError
             )
             raise error_type(
@@ -546,6 +561,10 @@ def classify_candidates(
         except ProviderConfigurationError as exc:
             stats.failed += 1
             logger.error("Stopping: check the OpenAI key and model: %s", exc)
+            break
+        except ProviderQuotaError as exc:
+            stats.failed += 1
+            logger.error("Stopping: check OpenAI credit and spend limits: %s", exc)
             break
         except Exception as exc:
             stats.failed += 1
