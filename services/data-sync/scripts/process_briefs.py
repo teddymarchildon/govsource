@@ -15,6 +15,7 @@ from typing import Any
 from concurrent.futures import ThreadPoolExecutor
 from dotenv import load_dotenv
 
+from bill_status import expiry_statement
 from brief_ai import AI, BudgetExhausted, DraftLimitReached, ProviderPause, ProviderPaused, ResponseWithheld, validate_json_text, DRAFT, EXTRACTION, SELECTION, VERIFICATION, PROMPT_VERSION, SELECTION_COMPATIBLE_VERSIONS
 from brief_requests import discover_requests
 from brief_editorial import editorial_rank, rank_queue, quality_passes, wording_only_failure, EDITORIAL_WRITING, EDITORIAL_VERIFICATION
@@ -327,6 +328,10 @@ def process(db: Any, job: dict, token: str, *, ai_factory=AI, deadline=None, pro
         validate_json_text(work)
         db.rpc('save_brief_work',{'p_id':job['id'],'p_token':token,'p_work':work}).execute()
     manual = bool(job.get('manual_request_id'))
+    # Only an editor's request reaches here for an expired bill; see expired_reason.
+    expired = job['source_type'] == 'bill' and expiry_statement(job['source_metadata'])
+    expired_note = (f' Current status of this measure: {expired} The brief must say so plainly in the dek or a point, '
+                    'and must not describe the measure as pending or as something Congress may still pass. ') if expired else ''
     instructions = SELECTION_INSTRUCTIONS + (
         ' An editor explicitly requested this source. Do not reject solely for age, routine topic, '
         'or previous coverage: this is a separate review draft, potentially replacing old coverage. '
@@ -425,7 +430,7 @@ def process(db: Any, job: dict, token: str, *, ai_factory=AI, deadline=None, pro
             'Describe the actual change and affected parties where supported. Address repair feedback. '
             'When repairing, use the previous draft and fix the identified problems while preserving supported '
             'claims. Source excerpts are literal copying aids, not a substitute for evidence or validation. '
-            + EDITORIAL_WRITING + PLAIN_ENGLISH_STYLE,
+            + EDITORIAL_WRITING + PLAIN_ENGLISH_STYLE + expired_note,
             {'metadata':job['source_metadata'],'evidence':extracted,'feedback':feedback,
              'plain_definitions':plain_definitions(packet['passages']),
              'editorial_plan':selection,'as_of_date':datetime.now(timezone.utc).date().isoformat(),
@@ -464,7 +469,7 @@ def process(db: Any, job: dict, token: str, *, ai_factory=AI, deadline=None, pro
             + 'plain_definitions are vetted general background. A sentence that explains a legal term using one '
             'of them is supported without a source quote, but it must not be stretched into a claim about this '
             'specific document. '
-            + EDITORIAL_VERIFICATION,
+            + EDITORIAL_VERIFICATION + expired_note,
             {'metadata':job['source_metadata'],'passages':packet['passages'],'claims':draft_claims(draft),
              'plain_definitions':plain_definitions(packet['passages']),
              'editorial_plan':selection,'as_of_date':datetime.now(timezone.utc).date().isoformat()},VERIFICATION,verify=True)

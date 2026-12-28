@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/utils/supabase/client";
 import BillCard from "@/components/BillCard";
+import { getExpiredLabel } from "@/utils/billStatus";
 import { Bill, PolicyArea } from "@/types/types";
 import { useInfiniteScroll } from "@/hooks/useInfiniteScroll";
 import LoadingIndicator from "@/components/ui/LoadingIndicator";
@@ -68,12 +69,12 @@ export default function BillsClient({
         .select(`
           *,
           sponsor:sponsored_bills(congressman:congressman(*)),
-          actions:bill_action!bill_id(id, date, text, type)
+          actions:bill_action!bill_id(id, date, text, type),
+          texts:bill_text!bill_id(type)
         `)
         .is('law_enacted_date', null)
         .order("introduced_date", { ascending: sortOrder === "asc" })
         .order("date", { referencedTable: "actions", ascending: false })
-        .limit(1, { referencedTable: "actions" })
         .range(from, to);
 
       // Apply policy area filter if selected
@@ -113,7 +114,9 @@ export default function BillsClient({
             ? { congressman: bill.sponsor[0].congressman }
             : undefined,
           most_recent_action: bill.actions?.[0] || null,
+          expired_label: getExpiredLabel(bill),
           actions: undefined,
+          texts: undefined,
         })) || [];
 
       // Update bills state

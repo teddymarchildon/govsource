@@ -107,7 +107,7 @@ def test_filtered_item_never_initializes_ai_and_records_reason():
     def forbidden(*args): raise AssertionError('Filtered content must not spend AI budget')
     assert process(DB(),renewal(),'lease',ai_factory=forbidden)=='skipped'
     assert calls[-1][0]=='finish_brief_job'
-    assert calls[-1][1]['p_reason'].startswith('Prefilter routine-v2:')
+    assert calls[-1][1]['p_reason'].startswith('Prefilter routine-v3:')
     assert calls[-1][1]['p_draft'] is None
 
 

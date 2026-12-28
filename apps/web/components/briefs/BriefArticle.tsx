@@ -11,7 +11,7 @@ import { BriefReadingAnalytics } from './BriefAnalytics';
 
 const markdownClass = 'prose prose-sm mt-3 max-w-none text-base leading-[1.65] prose-headings:font-serif prose-headings:text-xl prose-p:my-3 prose-a:text-primary';
 
-export default function BriefArticle({ brief, children }: { brief: Brief; children?: ReactNode }) {
+export default function BriefArticle({ brief, statusNotice, children }: { brief: Brief; statusNotice?: string | null; children?: ReactNode }) {
   const primaryHref = getContentHref({ id: brief.primary_item_id, type: brief.primary_item_type, cycle: brief.contribution_cycle });
   const sourcesById = new Map(brief.sources.map((source, index) => [source.id, { ...source, number: index + 1 }]));
   const published = brief.published_at ? new Date(brief.published_at) : null;
@@ -33,6 +33,7 @@ export default function BriefArticle({ brief, children }: { brief: Brief; childr
         </div>
         <h1 className="mt-3 wrap-break-word font-serif text-[28px] font-semibold leading-[1.15] tracking-tight md:text-[38px]">{brief.title}</h1>
         {brief.dek ? <p className="mt-3 max-w-[70ch] text-base leading-[1.6] text-muted-foreground">{brief.dek}</p> : null}
+        {statusNotice ? <p role="note" className="mt-3 max-w-[70ch] border-l-2 border-primary pl-3 text-sm leading-6 text-foreground">{statusNotice}</p> : null}
       </header>
 
       <div className="mt-6 grid gap-7 lg:grid-cols-[minmax(0,1fr)_220px] lg:gap-10">

@@ -1,4 +1,5 @@
 import { supabase } from '../utils/supabase/client';
+import { getExpiredLabel } from '../utils/billStatus';
 import { Agency, AgencyDocument, Bill, Congressman, Judge, BillText, CongressmanTerm, SavedCongressman, SavedBill, BillSummary } from '../types/types';
 
 // Storage API
@@ -422,7 +423,7 @@ export const getSavedBills = async (userId: string): Promise<SavedBill[]> => {
   
   const { data, error } = await supabase
     .from('saved_bill')
-    .select('*, bill:bill_id(*, sponsor:sponsored_bills!bill_id(congressman:congressman(*)))')
+    .select('*, bill:bill_id(*, sponsor:sponsored_bills!bill_id(congressman:congressman(*)), actions:bill_action!bill_id(date, text), texts:bill_text!bill_id(type))')
     .eq('user_id', userId);
 
   if (error) throw error;
@@ -433,6 +434,9 @@ export const getSavedBills = async (userId: string): Promise<SavedBill[]> => {
       sponsor: savedBill.bill.sponsor?.[0]?.congressman
         ? { congressman: savedBill.bill.sponsor[0].congressman }
         : undefined,
+      expired_label: getExpiredLabel(savedBill.bill),
+      actions: undefined,
+      texts: undefined,
     } : undefined,
   })) as SavedBill[];
 };

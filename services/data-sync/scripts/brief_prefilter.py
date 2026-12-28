@@ -7,16 +7,31 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from bill_status import dead_bill_reason
 from brief_evidence import validate_packet, EvidenceReviewRequired
 
-VERSION = 'routine-v2'
+VERSION = 'routine-v3'
 
 
 def normalized(value):
     return re.sub(r'\s+', ' ', str(value or '')).strip().lower()
 
 
-def prefilter_reason(job, has_previous=False):
+def expired_reason(job, now=None):
+    """A dead bill needs no paid work, even if screening or drafting has started.
+
+    An editor's request still runs; its evidence says the bill expired.
+    """
+    if job.get('source_type') != 'bill' or job.get('manual_request_id'):
+        return None
+    reason = dead_bill_reason(job.get('source_metadata') or {}, now)
+    return f'Prefilter {VERSION}: {reason}' if reason else None
+
+
+def prefilter_reason(job, has_previous=False, now=None):
+    expired = expired_reason(job, now)
+    if expired:
+        return expired
     if job.get('manual_request_id') or has_previous or job.get('work') or job.get('draft') or job.get('brief_id'):
         return None
     row = job.get('source_metadata') or {}
@@ -79,7 +94,7 @@ def filter_queue(db, queue='current', apply=False, deadline=float('inf')):
         if time.monotonic()>deadline:
             summary['incomplete'] = True
             break
-        query = db.table('brief_job').select('*').in_('status',['pending','retry']).gt('id',cursor).order('id').limit(100)
+        query = db.table('brief_job').select('*').in_('status',['pending','retry','shortlisted']).gt('id',cursor).order('id').limit(100)
         query = (query.lt('development_date',cutoff) if queue == 'backfill'
                  else query.or_(f'development_date.is.null,development_date.gte.{cutoff}'))
         jobs = query.execute().data or []
@@ -92,7 +107,7 @@ def filter_queue(db, queue='current', apply=False, deadline=float('inf')):
             cursor = job['id']
             summary['scanned'] += 1
             reason = prefilter_reason(job)
-            if not reason or previous_coverage(db,job):
+            if not reason or (not expired_reason(job) and previous_coverage(db,job)):
                 continue
             logging.getLogger(__name__).info('brief_prefilter_match id=%s title=%s reason=%s',job['id'],job['source_metadata'].get('title'),reason)
             summary['matched'] += 1
