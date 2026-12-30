@@ -25,6 +25,20 @@ from sync_fec_donations import FECClient, FECError, RequestBudgetReached, commit
 LOG = logging.getLogger(__name__)
 # Coverage records this threshold; changing it restarts and republishes campaigns.
 LARGE_RECEIPT_MIN = 1000
+# Waits between attempts at one database write. Four 65-second attempts plus
+# these waits stay well inside the 15-minute campaign lease.
+WRITE_RETRY_DELAYS = (5, 20, 45)
+# Rolled back by Postgres (statement/lock timeout, deadlock, serialization), or
+# PostgREST could not reach the database.
+RETRYABLE_DB_CODES = {'57014', '55P03', '40P01', '40001', '57P01', '57P03', 'PGRST000', 'PGRST001', 'PGRST002', 'PGRST003'}
+
+
+def retryable_write_error(exc):
+    return str(getattr(exc, 'code', '')) in RETRYABLE_DB_CODES or retryable_transfer_error(exc)
+
+
+def database_message(exc):
+    return getattr(exc, 'message', None) or str(exc)
 
 
 class IndividualClient(FECClient):
@@ -42,24 +56,66 @@ class IndividualStore:
     def __init__(self, db, cycle, committee, restart=False, min_amount=LARGE_RECEIPT_MIN):
         self.db = db
         self.args = {'p_cycle': cycle, 'p_committee': committee, 'p_token': str(uuid4())}
-        self.checkpoint = db.rpc('begin_fec_individual_sync', {**self.args, 'p_restart': restart}).execute().data
+        self.checkpoint = self._begin(restart)
 
         if self.checkpoint.get('fetched', 0) and (self.checkpoint.get('report_line_scope') != 2
                 or self.checkpoint.get('min_amount') != min_amount):
-            db.rpc('finish_fec_individual_sync', {**self.args, 'p_status': 'partial',
-                'p_error': 'Restarting staged data for a changed import scope'}).execute()
-            self.checkpoint = db.rpc('begin_fec_individual_sync', {**self.args, 'p_restart': True}).execute().data
+            self.finish('partial', 'Restarting staged data for a changed import scope')
+            self.checkpoint = self._begin(True)
+
+    def _write(self, name, args, already_applied=None, recover=None):
+        """Retry a write whose response was lost, when the attempt may have committed.
+
+        already_applied is the error the function raises when our earlier attempt
+        did commit. It counts as success only after a lost response. recover runs
+        before each retry and may make a different error worth retrying.
+        """
+        lost_response = False
+        for attempt in range(len(WRITE_RETRY_DELAYS) + 1):
+            try:
+                if lost_response and recover:
+                    recover()
+                return self.db.rpc(name, args).execute().data
+            except Exception as exc:
+                message = database_message(exc)
+                if lost_response and already_applied and already_applied in message:
+                    return None
+                still_held = lost_response and recover and 'Individual import already running' in message
+                if attempt == len(WRITE_RETRY_DELAYS) or not (still_held or retryable_write_error(exc)):
+                    raise
+                lost_response = True
+                LOG.warning('Retrying %s after %s (attempt %s/%s)', name, type(exc).__name__,
+                    attempt + 2, len(WRITE_RETRY_DELAYS) + 1)
+                time.sleep(WRITE_RETRY_DELAYS[attempt])
+
+    def _release_lost_lease(self):
+        # A begin that committed without a response holds the lease under our
+        # token. Release only that lease; the token check protects other workers.
+        try:
+            self.db.rpc('finish_fec_individual_sync', {**self.args, 'p_status': 'partial',
+                'p_error': 'Reopening after a lost database response'}).execute()
+        except Exception as exc:
+            if 'Individual import lease lost' not in database_message(exc):
+                raise
+
+    def _begin(self, restart):
+        return self._write('begin_fec_individual_sync', {**self.args, 'p_restart': restart},
+            recover=self._release_lost_lease)
 
     def save(self, records, checkpoint):
-        self.db.rpc('stage_fec_individual_page', {**self.args, 'p_expected': self.checkpoint,
-            'p_checkpoint': checkpoint, 'p_records': records}).execute()
+        # The lease token is checked before the checkpoint, so a changed
+        # checkpoint on retry can only be our own committed page.
+        self._write('stage_fec_individual_page', {**self.args, 'p_expected': self.checkpoint,
+            'p_checkpoint': checkpoint, 'p_records': records}, already_applied='Individual checkpoint changed')
         self.checkpoint = checkpoint
 
     def publish(self):
-        return self.db.rpc('publish_fec_individual_sync', self.args).execute().data
+        # Repeating publication with the same successful token returns its count.
+        return self._write('publish_fec_individual_sync', self.args)
 
     def finish(self, status, error):
-        self.db.rpc('finish_fec_individual_sync', {**self.args, 'p_status': status, 'p_error': error}).execute()
+        self._write('finish_fec_individual_sync', {**self.args, 'p_status': status, 'p_error': error},
+            already_applied='Individual import lease lost')
 
 
 class IndividualDryRunStore:
@@ -117,7 +173,7 @@ def read_queue(db, cycle, committee=None, min_amount=LARGE_RECEIPT_MIN):
 
     while True:
         # This is a read-only request: retry the same page without duplicating
-        # rows. Do not blindly retry lease or publication writes after a timeout.
+        # rows. Writes need IndividualStore._write, which handles lost responses.
         for attempt in range(3):
             try:
                 page = page_query().execute().data
