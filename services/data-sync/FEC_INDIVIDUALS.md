@@ -54,7 +54,9 @@ contributions by the employer. Industry classification is explicitly out of scop
   leases, resumable cursors and staging. A failed or partial import retains the
   previous publication. Publication atomically replaces one campaign's records
   and coverage metadata, then removes staging. Repeating publication with the
-  same successful token is safe.
+  same successful token is safe. Database writes are attempted up to four times
+  when a response is lost or times out. A page or lease change that had already
+  committed is recognized rather than applied twice.
 - `fec_individual_import_queue`: service-only view of unambiguously linked
   member campaigns. The importer checks the receipt's current FEC candidate
   association against this mapping and fails if attribution changed.
