@@ -294,3 +294,15 @@ def test_editor_requested_source_still_requires_quality():
     j = job()
     j['manual_request_id'] = 1
     assert process(DB(), j, 'lease', ai_factory=RequestedAI) == 'withheld'
+
+
+@pytest.mark.parametrize('extra,screened', [({}, True), ({'manual_request_id': 1}, False)])
+def test_only_automatic_candidates_use_the_screening_model(extra, screened):
+    flags = {}
+
+    class RoutedAI(FakeAI):
+        def call(self, stage, *args, **kwargs):
+            flags.setdefault(stage, kwargs.get('screen', False))
+            return super().call(stage, *args, **kwargs)
+    assert process(DB(), {**job(), **extra}, 'lease', ai_factory=RoutedAI) == 'verified'
+    assert flags == {'selection': screened, 'extract': False, 'write': False, 'verify': False}

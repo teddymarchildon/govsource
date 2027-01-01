@@ -281,3 +281,24 @@ def test_rejected_model_or_key_pauses_run_and_releases_budget(setup, monkeypatch
     diagnostic = db.updates[0]['usage']['response_diagnostics']
     assert diagnostic['http_status'] == status and diagnostic['error_code'] == 'model_not_found'
     assert 'private detail' not in caplog.text
+
+
+def test_only_screening_uses_the_cheaper_model_and_its_prices(setup, monkeypatch):
+    db, ai = setup
+    calls = responses(monkeypatch, [success(), success()])
+    schema = brief_ai.obj(ok=brief_ai.BOOL)
+    ai.call('selection', '', {}, schema, screen=True)
+    ai.call('selection', '', {}, schema)
+    assert [c['model'] for c in calls] == ['gpt-6-luna', 'gpt-6.1-terra']
+    assert [r['p_model'] for r in db.reservations] == ['gpt-6-luna', 'gpt-6.1-terra']
+    assert db.reservations[0]['p_amount'] < db.reservations[1]['p_amount']
+    assert [u['actual_usd'] for u in db.updates] == pytest.approx([(100*.10+50*.50)/1e6, (100*.25+50*2)/1e6])
+
+
+def test_screening_model_can_revert_to_the_writer_and_needs_known_prices(setup, monkeypatch):
+    db, _ = setup
+    monkeypatch.setenv('OPENAI_BRIEF_SCREENING_MODEL', 'gpt-6.1-terra')
+    assert AI(db, 1).screening_rates == (0.25, 2)
+    monkeypatch.setenv('OPENAI_BRIEF_SCREENING_MODEL', 'unpriced-model')
+    with pytest.raises(ValueError, match='BRIEF_SCREENING_PRICING_MODELS'):
+        AI(db, 1)
