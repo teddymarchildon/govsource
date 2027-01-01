@@ -272,6 +272,15 @@ Apply the `tolerate_partial_congress_records`, `resilient_brief_processing`, and
 - Health reports current and historical backlog separately and checks actual job progress, not only worker exits. Review-required source counts stay visible as warnings; temporary repeated failures and stalled current work remain errors.
 - FEC publication stays atomic and retry-safe for the same run token. The trusted `service_role` has a 55-second statement timeout (public-user roles are unchanged), and its worker uses a 65-second HTTP timeout. A function-local timeout alone cannot extend PostgREST’s inherited 8-second timer. A failed publication retains the durable staging area and prior public dataset; resume with the existing weekly workflow (`fec_only=true`), without `--restart`.
 
+## Abandoned processor lock (January 2027)
+
+A run that loses the database cannot release its lock. `20270101180000_shorter_brief_processor_lock.sql`
+expires the `processor` lock after 35 minutes instead of six hours, so later brief runs
+recover on their own. It must stay above `timeout-minutes` in `brief-processing.yml`.
+Source syncs keep the six-hour lock because they can run for hours. Any run that finds
+its lock held still exits successfully, but shows a "Run skipped" warning with the
+lock's start and expiry. The migration and worker change can be deployed in either order.
+
 ## Actionable queue health (October 2026)
 
 Apply `20261011003652_actionable_brief_queue_health.sql` before deploying the

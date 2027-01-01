@@ -216,3 +216,25 @@ def test_old_congress_is_dropped_after_its_paperwork_period(monkeypatch):
     saved={'windows':{'120':{'since':'2027-07-10T00:00:00Z','offset':0},'119':{'since':'2027-07-01T00:00:00Z','offset':0}}}
     result=runner.congress(DB(),saved,datetime(2027,7,10,2,tzinfo=timezone.utc))
     assert [r[0] for r in requests]==['120'] and list(result['windows'])==['120']
+
+
+def test_skipped_run_shows_a_warning_and_starts_no_work(monkeypatch, capsys):
+    held = {'started_at': '2027-01-01T13:57:26+00:00', 'lease_until': '2027-01-01T14:32:26+00:00'}
+
+    class HeldLock:
+        def rpc(self, name, args):
+            assert name == 'begin_brief_source_run', 'a skipped run must not touch the live lock'
+            return SimpleNamespace(execute=lambda: SimpleNamespace(data=False))
+        def table(self, *a): return self
+        def select(self, *a): return self
+        def eq(self, *a): return self
+        def single(self): return self
+        def execute(self): return SimpleNamespace(data=held)
+    monkeypatch.setattr(runner, 'create_supabase_client', HeldLock)
+    monkeypatch.setattr(runner.subprocess, 'run', lambda *a, **kw: pytest.fail('started work without the lock'))
+    monkeypatch.setattr(runner.sys, 'argv', ['run_pipeline_source.py', 'processor'])
+    monkeypatch.setenv('BRIEF_PIPELINE_TRACKING', '1')
+    assert runner.main() == 0
+    out = capsys.readouterr().out
+    assert out.startswith('::warning title=Run skipped::processor did no work')
+    assert held['started_at'] in out and held['lease_until'] in out

@@ -219,7 +219,10 @@ def main():
             log.info('Court references are fresh or have an active worker')
             return 0
     if not db.rpc('begin_brief_source_run',{'p_source':run_source,'p_token':token}).execute().data:
-        log.info('Source already has an active run; work remains queued')
+        # Exiting cleanly is right, but a green run that did nothing must be visible.
+        held=db.table('brief_source_run').select('started_at,lease_until').eq('source',run_source).single().execute().data
+        print(f"::warning title=Run skipped::{run_source} did no work: another run has held its lock since "
+              f"{held['started_at']}. If that run has ended, the lock expires at {held['lease_until']}.")
         return 0
     row=db.table('brief_source_run').select('checkpoint').eq('source',run_source).single().execute().data
     checkpoint=row['checkpoint']

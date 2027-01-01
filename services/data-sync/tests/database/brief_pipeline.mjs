@@ -23,6 +23,7 @@ await db.exec(readFileSync(root+'apps/web/supabase/migrations/20260906224831_bri
 await db.exec(readFileSync(root+'apps/web/supabase/migrations/20260919165433_resilient_brief_processing.sql','utf8'));
 await db.exec(readFileSync(root+'apps/web/supabase/migrations/20261011003652_actionable_brief_queue_health.sql','utf8'));
 await db.exec(readFileSync(root+'apps/web/supabase/migrations/20261018203900_fair_brief_queue.sql','utf8'));
+await db.exec(readFileSync(root+'apps/web/supabase/migrations/20270101180000_shorter_brief_processor_lock.sql','utf8'));
 const scalar=async (sql,params=[])=>Object.values((await db.query(sql,params)).rows[0])[0];
 const token='11111111-1111-4111-8111-111111111111', other='22222222-2222-4222-8222-222222222222';
 await db.exec("insert into bill(id,title) values (1,'Example bill');");
@@ -32,6 +33,21 @@ assert.equal(await scalar('select revision from brief_source_change'),1,'timesta
 assert.equal(await scalar("select begin_brief_source_run('congress',$1)",[token]),true);
 assert.equal(await scalar("select begin_brief_source_run('congress',$1)",[other]),false);
 await db.query("select end_brief_source_run('congress',$1,true)",[token]);
+// An abandoned processor lock must outlast the workflow's job limit, but not by much.
+const jobLimit=Number(readFileSync(root+'.github/workflows/brief-processing.yml','utf8').match(/timeout-minutes: (\d+)/)[1]);
+const lockMinutes=source=>scalar('select extract(epoch from lease_until-started_at)::float/60 from brief_source_run where source=$1',[source]);
+assert.equal(await scalar("select begin_brief_source_run('processor',$1)",[token]),true);
+assert.equal(await scalar("select begin_brief_source_run('processor',$1)",[other]),false,'a live processor keeps its lock');
+const held=await lockMinutes('processor');
+assert.ok(held>jobLimit && held<=jobLimit+15,`processor lock ${held}m against a ${jobLimit}m job limit`);
+await db.exec("update brief_source_run set lease_until=now()-interval '1 second' where source='processor'");
+assert.equal(await scalar("select begin_brief_source_run('processor',$1)",[other]),true,'an abandoned lock is taken over');
+await assert.rejects(()=>db.query("select end_brief_source_run('processor',$1,true)",[token]),/lease lost/);
+await db.query("select end_brief_source_run('processor',$1,true)",[other]);
+assert.equal(await scalar("select begin_brief_source_run('federal_register',$1)",[token]),true);
+assert.equal(await lockMinutes('federal_register'),360,'long source syncs keep six hours');
+await db.query("select end_brief_source_run('federal_register',$1,true)",[token]);
+for(const role of ['anon','authenticated']) assert.equal(await scalar("select has_function_privilege($1,'begin_brief_source_run(text,uuid)','execute')",[role]),false);
 const meta=await scalar("select brief_source_bundle('bill',1)");
 const packet={sources:[{id:'source_1',label:'Source',url:'https://example.gov/1'}],passages:[{id:'section_1',text:'Example source evidence.'}]};
 const enqueue=async (fp='fp1',revision=1,metadata=meta,dev='development1')=>scalar("select enqueue_brief_job('bill',1,$1,$2,$3,'bill',$4,$5,90)",[revision,fp,dev,metadata,packet]);
