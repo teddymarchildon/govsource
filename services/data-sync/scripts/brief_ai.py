@@ -156,11 +156,23 @@ class AI:
         self.output_rate = float(os.environ['BRIEF_OUTPUT_USD_PER_MILLION'])
         if not all(math.isfinite(x) and x > 0 for x in (self.input_rate,self.output_rate)):
             raise ValueError('Model price ceilings must be finite and positive')
+        # Routine screening is most of the call volume and only needs a pass/fail
+        # and a rank, so it runs on a cheaper model with its own price ceilings.
+        self.screener = os.getenv('OPENAI_BRIEF_SCREENING_MODEL', 'gpt-6-luna')
+        if self.screener in priced_models:
+            self.screening_rates = (self.input_rate, self.output_rate)
+        elif self.screener in os.getenv('BRIEF_SCREENING_PRICING_MODELS','gpt-6-luna').split(','):
+            self.screening_rates = (float(os.getenv('BRIEF_SCREENING_INPUT_USD_PER_MILLION','0.10')),
+                                    float(os.getenv('BRIEF_SCREENING_OUTPUT_USD_PER_MILLION','0.50')))
+            if not all(math.isfinite(x) and x > 0 for x in self.screening_rates):
+                raise ValueError('Screening price ceilings must be finite and positive')
+        else:
+            raise ValueError('Configure BRIEF_SCREENING_PRICING_MODELS and price ceilings for the screening model')
         self.key = os.environ['OPENAI_API_KEY']
         self.deadline = None
         self.provider_pause = ProviderPause()
 
-    def call(self, stage: str, instructions: str, payload: Any, schema: dict, *, verify=False) -> dict:
+    def call(self, stage: str, instructions: str, payload: Any, schema: dict, *, verify=False, screen=False) -> dict:
         # A token-limit retry is a new, separately reserved request. Other failures
         # retain the durable worker's bounded retries rather than retrying blindly.
         for output_bound in (8000, 16000):
@@ -175,7 +187,7 @@ class AI:
                     raise TimeoutError('Insufficient run time remaining for model call')
                 self.request_timeout = min(read_limit, remaining-15)
                 try:
-                    result, diagnostics = self._call(stage, instructions, payload, schema, verify, output_bound)
+                    result, diagnostics = self._call(stage, instructions, payload, schema, verify, output_bound, screen)
                     break
                 except (requests.Timeout, requests.ConnectionError):
                     if attempt:
@@ -191,14 +203,15 @@ class AI:
             log.warning('Retrying token-limited response with a larger reserved allowance: %s', json.dumps(diagnostics))
         raise AssertionError('Unreachable')
 
-    def _call(self, stage, instructions, payload, schema, verify, output_bound):
+    def _call(self, stage, instructions, payload, schema, verify, output_bound, screen=False):
         self.provider_pause.check()
-        model = self.verifier if verify else self.writer
+        model = self.screener if screen else self.verifier if verify else self.writer
+        input_rate, output_rate = self.screening_rates if screen else (self.input_rate, self.output_rate)
         content = json.dumps(payload, ensure_ascii=False)
         instructions = BASE + instructions
         # UTF-8 bytes conservatively bound input tokens; include schema and protocol overhead.
         input_bound = len((content + instructions + json.dumps(schema)).encode()) + 4096
-        amount = math.ceil((input_bound*self.input_rate+output_bound*self.output_rate))/1_000_000
+        amount = math.ceil((input_bound*input_rate+output_bound*output_rate))/1_000_000
         try:
             reservation = self.db.rpc('reserve_brief_api_call', {'p_job':self.job_id,'p_model':model,'p_stage':stage,'p_amount':amount}).execute().data
         except Exception as exc:
@@ -251,7 +264,7 @@ class AI:
         update = {'response_id':body.get('id'), 'usage':{**usage, 'response_diagnostics':diagnostics}}
         # Missing usage remains fully reserved, including timeouts/refusals.
         if isinstance(usage.get('input_tokens'),int) and isinstance(usage.get('output_tokens'),int):
-            cost = (usage['input_tokens']*self.input_rate+usage['output_tokens']*self.output_rate)/1_000_000
+            cost = (usage['input_tokens']*input_rate+usage['output_tokens']*output_rate)/1_000_000
             update.update(actual_usd=cost,status='completed')
         self.db.table('brief_api_call').update(update).eq('id',reservation).execute()
         if body.get('status') != 'completed':

@@ -338,10 +338,11 @@ def process(db: Any, job: dict, token: str, *, ai_factory=AI, deadline=None, pro
         'Set new_development true for this requested treatment. Still require supported reader value '
         'and two useful explanatory angles; reject if the evidence cannot support them. Explain historical '
         'timing honestly and never invent an update to make an older document sound current.' if manual else '')
+    # Editor requests are few and use different instructions, so they stay on the writer model.
     selection = work.get('selection') or ai.call('selection',instructions,
         {'metadata':job['source_metadata'],'passages':packet['passages'],'previous_coverage':previous,
          'as_of_date':datetime.now(timezone.utc).date().isoformat(),
-         'triage':editorial_rank(job['source_type'],job['source_metadata'])}, SELECTION)
+         'triage':editorial_rank(job['source_type'],job['source_metadata'])}, SELECTION, screen=not manual)
     work['selection']=selection
     checkpoint()
     if selection.get('important') is not True or selection.get('new_development') is not True:
