@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 from brief_evidence import chunks, build_packet, EvidenceUnavailable, fingerprint
 from process_briefs import citation_errors, validate_draft, verification_passes, draft_claims, process, publish_ready
-from check_brief_pipeline import problems
+from check_brief_pipeline import backlog_warnings, problems
 from brief_ai import PROMPT_VERSION
 from brief_editorial import QUALITY_CHECKS
 
@@ -591,8 +591,10 @@ def test_blocked_queue_does_not_impersonate_runnable_backlog():
                 'blocked_current_counts': {'source_changed': 2, 'source_not_ready': 1,
                                            'active_worker': 1, 'retry_scheduled': 1}}
     assert problems(overview) == []
+    assert backlog_warnings(overview) == []
     overview.update(eligible_current_waiting=1, oldest_eligible_current_waiting='2020-01-01T00:00:00Z')
-    assert any('older than 24 hours' in p for p in problems(overview))
+    assert any('older than 24 hours' in w for w in backlog_warnings(overview))
+    assert not any('older than 24 hours' in p for p in problems(overview))
     assert any('no processing progress' in p for p in problems(overview))
 
 
@@ -613,14 +615,51 @@ def test_backfill_progress_cannot_mask_stalled_current_queue():
     assert any('no processing progress' in p for p in problems(overview))
 
 
-def test_budget_limit_does_not_hide_overdue_work():
+def test_overdue_work_warns_without_failing():
     from datetime import datetime, timezone
     overview={'sources':[], 'budget_deferred_current':10,
         'settings':{'daily_budget_usd':5}, 'spending':{'accounted_usd':4.99},
         'oldest_eligible_current_waiting':'2026-10-14T00:00:00Z',
         'eligible_current_waiting':389, 'last_current_progress_at':'2026-10-18T16:00:00Z'}
-    assert problems(overview,datetime(2026,10,18,20,tzinfo=timezone.utc)) == [
-        'Current-news brief backlog contains work older than 24 hours']
+    now=datetime(2026,10,18,20,tzinfo=timezone.utc)
+    assert problems(overview,now) == []
+    [warning]=backlog_warnings(overview,now)
+    assert 'older than 24 hours' in warning and '2026-10-14' in warning and '389' in warning
+
+
+@pytest.mark.parametrize('spent,deferred,stalled', [
+    (4.956838, 19, False),  # Budget spent: a planned stop until the daily reset.
+    (4.956838, 0, True),    # Nothing was refused, so the budget is not the cause.
+    (0.86, 19, True),       # Draft limit only: selection should still progress.
+])
+def test_only_a_spent_budget_excuses_missing_progress(spent, deferred, stalled):
+    from datetime import datetime, timezone
+    overview={'sources':[], 'budget_deferred_current':deferred,
+        'budget_resets_at':'2026-12-31T00:00:00+00:00',
+        'settings':{'daily_budget_usd':5}, 'spending':{'accounted_usd':spent},
+        'eligible_current_waiting':430, 'last_current_progress_at':'2026-12-30T13:15:13+00:00'}
+    found=problems(overview,datetime(2026,12,30,22,33,tzinfo=timezone.utc))
+    assert any('no processing progress' in p for p in found) is stalled
+
+
+@pytest.mark.parametrize('hour,stalled', [(5, False), (7, True)])
+def test_stall_clock_restarts_at_the_daily_reset(hour, stalled):
+    from datetime import datetime, timezone
+    overview={'sources':[], 'budget_deferred_current':0,
+        'budget_resets_at':'2027-01-01T00:00:00+00:00',
+        'settings':{'daily_budget_usd':5}, 'spending':{'accounted_usd':0},
+        'eligible_current_waiting':430, 'last_current_progress_at':'2026-12-30T13:15:13+00:00'}
+    found=problems(overview,datetime(2026,12,31,hour,tzinfo=timezone.utc))
+    assert any('no processing progress' in p for p in found) is stalled
+
+
+def test_spent_budget_does_not_hide_a_failing_processor():
+    from datetime import datetime, timezone
+    overview={'sources':[{'source':'processor','status':'failed','last_success_at':'2026-12-30T12:00:00Z'}],
+        'budget_deferred_current':19, 'settings':{'daily_budget_usd':5}, 'spending':{'accounted_usd':4.96},
+        'eligible_current_waiting':430, 'last_current_progress_at':'2026-12-30T12:00:00Z'}
+    assert problems(overview,datetime(2026,12,30,22,tzinfo=timezone.utc)) == [
+        'processor: no successful refresh within 6 hours']
 
 
 def test_draft_allowance_warning_does_not_claim_the_dollar_budget_was_spent():
@@ -630,7 +669,7 @@ def test_draft_allowance_warning_does_not_claim_the_dollar_budget_was_spent():
     assert 'daily draft limit: 5' in message
     assert 'accounted $0.859162 of $5' in message
     assert 'does not mean the dollar budget is exhausted' in message
-    assert 'Overdue work remains in health checks' in message
+    assert 'Overdue work is still reported as a warning' in message
 
 
 def test_empty_context_is_withheld():
