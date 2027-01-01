@@ -23,7 +23,43 @@ def allowance_message(data):
     return (f"{data.get('budget_deferred_current', 0)} current briefs are deferred by the daily drafting or spending allowance "
         f"until {data.get('budget_resets_at')}; daily draft limit: {data['settings'].get('daily_draft_limit', 'unknown')}; "
         f"accounted ${data['spending'].get('accounted_usd', 0)} of ${data['settings']['daily_budget_usd']}. "
-        "A draft-limit deferral does not mean the dollar budget is exhausted. Overdue work remains in health checks.")
+        "A draft-limit deferral does not mean the dollar budget is exhausted. Overdue work is still reported as a warning.")
+
+
+def parse_time(stamp):
+    return datetime.fromisoformat(stamp.replace('Z','+00:00'))
+
+
+def backlog_warnings(overview, now=None):
+    """Old work is expected while arrivals exceed the daily limits, so it never fails the check."""
+    now=now or datetime.now(timezone.utc)
+    oldest=overview.get('oldest_eligible_current_waiting',overview.get('oldest_current_waiting',overview.get('oldest_waiting')))
+    if not oldest or now-parse_time(oldest)<=timedelta(hours=24):
+        return []
+    waiting=overview.get('eligible_current_waiting',overview.get('current_waiting','unknown'))
+    return [f'Current-news brief backlog contains work older than 24 hours; oldest: {oldest}; eligible jobs waiting: {waiting}']
+
+
+def budget_spent(overview):
+    # Calls are refused when their reservation would cross the budget, so spending
+    # stops just short of it. Deferrals alone may only mean the draft limit was hit.
+    budget=float(overview.get('settings',{}).get('daily_budget_usd') or 0)
+    spent=float(overview.get('spending',{}).get('accounted_usd') or 0)
+    return bool(overview.get('budget_deferred_current',0)) and budget>0 and spent>=budget*0.95
+
+
+def processing_stalled(overview, now):
+    if not overview.get('eligible_current_waiting',overview.get('current_waiting',0)) or budget_spent(overview):
+        return False
+    progress=overview.get('last_current_progress_at',overview.get('last_progress_at'))
+    if not progress:
+        return True
+    since=parse_time(progress)
+    if overview.get('budget_resets_at'):
+        # Yesterday may have ended with its budget spent, so give work six hours
+        # from the latest daily reset before calling it stalled.
+        since=max(since,parse_time(overview['budget_resets_at'])-timedelta(days=1))
+    return now-since>timedelta(hours=6)
 
 
 def problems(overview, now=None):
@@ -45,11 +81,7 @@ def problems(overview, now=None):
             alerts.append(f"{source['source']}: no successful refresh within {allowance} hours")
         if source['status']=='running' and source.get('lease_until') and datetime.fromisoformat(source['lease_until'].replace('Z','+00:00'))<now:
             alerts.append(f"{source['source']}: worker lease expired")
-    oldest=overview.get('oldest_eligible_current_waiting',overview.get('oldest_current_waiting',overview.get('oldest_waiting')))
-    if oldest and now-datetime.fromisoformat(oldest.replace('Z','+00:00'))>timedelta(hours=24):
-        alerts.append('Current-news brief backlog contains work older than 24 hours')
-    progress=overview.get('last_current_progress_at',overview.get('last_progress_at'))
-    if overview.get('eligible_current_waiting',overview.get('current_waiting',0)) and (not progress or now-datetime.fromisoformat(progress.replace('Z','+00:00'))>timedelta(hours=6)):
+    if processing_stalled(overview,now):
         alerts.append('Current briefs are waiting with no processing progress within 6 hours')
     blocked=overview.get('blocked_current_counts',{})
     if blocked.get('attempts_exhausted',0):
@@ -70,6 +102,7 @@ if __name__=='__main__':
     data=db.rpc('brief_pipeline_overview').execute().data
     data['last_published_at']=latest_publication(db,now)
     alerts=problems(data,now)
+    warnings=backlog_warnings(data,now)
     budget_deferred=data.get('budget_deferred_current',0)
     if budget_deferred:
         print('::warning::' + allowance_message(data))
@@ -79,12 +112,15 @@ if __name__=='__main__':
                 '# Brief pipeline health\n\n'
                 + ('Attention required' if alerts else 'Healthy') + '\n\n'
                 + '\n'.join('- '+alert for alert in alerts) + '\n\n'
+                + ''.join(f'Warning: {warning}\n\n' for warning in warnings)
                 + f"Current waiting: {data.get('current_waiting',0)}. Daily-allowance deferred: {budget_deferred}.\n\n"
                 + f"Daily draft limit: {data['settings'].get('daily_draft_limit', 'unknown')}.\n\n"
                 + f"AI budget: ${data['spending'].get('accounted_usd',0)} / ${data['settings']['daily_budget_usd']}; "
                 + f"resets at {data.get('budget_resets_at')}.\n")
     for alert in alerts:
         print(f'::error::{alert}')
+    for warning in warnings:
+        print(f'::warning::{warning}')
     blocked=data.get('source_error_counts',{})
     if blocked.get('review',0):
         print(f"::warning::{blocked['review']} sources need review; unchanged evidence will not be retried")

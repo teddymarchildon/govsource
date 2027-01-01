@@ -71,7 +71,7 @@ or word-count target establishes AdSense eligibility.
 
 The admin pipeline screen exposes the daily draft limit. Health checks no longer
 require publication every 48 hours or treat paused publication as an error in
-editorial mode; source failures and stalled/overdue processing remain visible.
+editorial mode; source failures and stalled processing still fail; overdue work is a warning.
 Campaign-finance developments use the same daily draft allowance and require
 review. The former five-total-per-cycle pilot is removed. Material-change
 selection, evidence fingerprints, full coverage and FEC reconciliation prevent
@@ -150,7 +150,7 @@ Changes to Actions schedules only take effect after the workflow files reach the
 
 The manual Federal Register recovery workflow uses the same source lock and wrapper when the pipeline is enabled. Court reference refreshes share the request allowance but have a separate health record. Topic classification has its own Actions group and does not gate publication.
 
-Configure GitHub failed-workflow notifications to receive health/failure alerts. Health checks fail on stale sources, expired workers, backlog older than 24 hours, and repeatedly unavailable evidence. Successful runs produce logs without messages to external channels.
+Configure GitHub failed-workflow notifications to receive health/failure alerts. Health checks fail on stale sources, expired workers, stalled processing, and repeatedly unavailable evidence. Backlog older than 24 hours is a warning. Successful runs produce logs without messages to external channels.
 
 Health checks also fail after 48 hours without a publicly visible brief, even
 when workers are succeeding, the queue is empty, or publication is paused. The
@@ -277,8 +277,10 @@ updated health script. This migration adds a service-only eligibility helper
 shared by the worker and health overview. It preserves queued data and the
 existing total backlog fields used by the admin UI.
 
-The 24-hour backlog and six-hour progress checks now concern eligible current
-jobs. Source revisions, source readiness, retry timing, attempt limits, and
+The 24-hour backlog warning and six-hour progress check concern eligible current
+jobs. A spent daily dollar budget is a planned stop, not a stall, and the six-hour
+clock restarts at the daily reset (00:00 UTC). Reaching only the draft limit does
+not excuse missing progress. Source revisions, source readiness, retry timing, attempt limits, and
 worker leases determine eligibility. Backfill activity cannot mask stalled
 current processing. Blocked counts and the oldest blocked job IDs/reasons appear
 in health logs. Source changes and expected waiting remain visible as warnings;
@@ -327,7 +329,7 @@ All modes accept `queue=current` or `queue=backfill`. The CLI equivalents are
 
 Filtering is intentionally conservative and does not guarantee an empty queue:
 substantive work still requires the normal budget and verification. Health checks
-continue reporting real overdue work rather than treating every old notice as
+continue to warn about real overdue work rather than treating every old notice as
 low-value or resetting its age.
 
 
